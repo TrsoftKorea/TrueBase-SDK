@@ -61,6 +61,7 @@ The SDK has three layers:
 - `클래스 생성/유저 데이터` — PostgREST OpenAPI 스키마에서 Row 클래스 생성 (`UserSaveClassGeneratorWindow.cs`)
 - `클래스 생성/리더보드` — 리더보드 Row 클래스 생성 (`LeaderboardRowClassGeneratorWindow.cs`)
 - `클래스 생성/원격 설정` — 원격 설정 클래스 생성 (`RemoteConfigClassGeneratorWindow.cs`)
+- `iOS 빌드` — Xcode 프로젝트 만들기 → ssh 로 맥에 보내기 → 맥의 빌드 명령(`ios_build.sh`, 맥에만 있다)으로 빌드·업로드 (`IosBuild/IosBuildWindow.cs`). 맥 접속 값은 EditorPrefs(PC마다). Xcode 만들기는 게임이 `IIosXcodeBuilder` 구현 하나로 바꾸고, 없으면 그 에디터에서 BuildPlayer
 
 ### Assembly Definitions
 

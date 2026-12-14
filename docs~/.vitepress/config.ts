@@ -33,6 +33,7 @@ export default defineConfig({
           { text: '프로젝트 생성', link: '/guide/start/project' },
           { text: '초기 설정', link: '/guide/start/init-setup' },
           { text: '결제·로그인 키', link: '/guide/start/database-setup' },
+          { text: 'iOS 빌드', link: '/guide/start/ios-build' },
           { text: '다음 단계', link: '/guide/start/next' }
         ]
       },
