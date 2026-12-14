@@ -741,6 +741,7 @@ type MockUserDataCol = {
 const userDataCols: MockUserDataCol[] = [
   { column_name: 'gold', data_type: 'bigint', is_nullable: 'NO', column_default: '0', description: '보유 골드' },
   { column_name: 'level', data_type: 'integer', is_nullable: 'NO', column_default: '1', description: '플레이어 레벨' },
+  { column_name: 'title_name', data_type: 'text', is_nullable: 'NO', column_default: "''::text", description: '장착한 칭호' },
   // field_type: 운영 콘솔에서 정한 리스트·딕셔너리 타입(열거형·클래스는 이름 없이 enum·class). inventory 는 타입을 안 정한
   // 옛 묶음 데이터 필드, crops 는 열거형 이름을 적던 때의 옛 값(화면은 열거형으로 읽는다).
   { column_name: 'inventory', data_type: 'jsonb', is_nullable: 'YES', column_default: null, field_type: null, description: null },
@@ -757,8 +758,8 @@ const mockLook = (target: ProjectTarget) => {
   return { color: null, display_name: name, icon: null, active: name !== null }
 }
 
-const SAVE_VALUES = { gold: 5200, level: 12, inventory: { gem: 50 } }
-const SAVE_DEFAULTS = { gold: 0, level: 1, inventory: null }
+const SAVE_VALUES: Record<string, unknown> = { gold: 5200, level: 12, title_name: '용사', inventory: { gem: 50 } }
+const SAVE_DEFAULTS: Record<string, unknown> = { gold: 0, level: 1, title_name: '', inventory: null }
 const resetAccounts = new Set<string>()
 
 let mockAiConnections = [
@@ -1718,6 +1719,18 @@ const HANDLERS: Record<string, Handler> = {
   ],
   // 초기화한 계정은 칸 목록의 기본값으로 보인다. 값은 아래 로그·되돌리기 미리보기의 "현재"와 같다.
   'userData.get': (_t, p) => (resetAccounts.has(String(p['accountId'])) ? SAVE_DEFAULTS : SAVE_VALUES),
+  // 서버처럼 빈 값을 못 받는 칸에 null 을 넣으면 거절한다.
+  'userData.update': (_t, p) => {
+    const patch = (p['patch'] ?? {}) as Record<string, unknown>
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null && userDataCols.find((c) => c.column_name === k)?.is_nullable === 'NO') {
+        throw new Error(`null value in column "${k}" of relation "user_data" violates not-null constraint`)
+      }
+    }
+    const row = resetAccounts.has(String(p['accountId'])) ? SAVE_DEFAULTS : SAVE_VALUES
+    Object.assign(row, patch)
+    return row
+  },
   'userData.reset': (_t, p) => {
     resetAccounts.add(String(p['accountId']))
     return SAVE_DEFAULTS

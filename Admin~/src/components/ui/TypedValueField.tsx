@@ -13,11 +13,14 @@ export function detectValueType(v: unknown): ValueType {
 
 export type ParseResult = { ok: true; value: unknown } | { ok: false; error: string }
 
-/** text/boolValue 를 실제 값으로 바꾼다. number/json 은 여기서 검증까지 한다. */
-export function parseTypedValue(type: ValueType, text: string, boolValue: boolean): ParseResult {
+/**
+ * text/boolValue 를 실제 값으로 바꾼다. number/json 은 여기서 검증까지 한다.
+ * nullable 이 false 면(빈 값을 못 받는 칸) 빈 입력을 null 로 바꾸지 않는다 — 글자는 빈 글자로 두고, JSON 은 거절한다.
+ */
+export function parseTypedValue(type: ValueType, text: string, boolValue: boolean, { nullable = true }: { nullable?: boolean } = {}): ParseResult {
   if (type === 'boolean') return { ok: true, value: boolValue }
   if (type === 'json') {
-    if (text.trim() === '') return { ok: true, value: null }
+    if (text.trim() === '') return nullable ? { ok: true, value: null } : { ok: false, error: '값을 입력하세요.' }
     try {
       return { ok: true, value: JSON.parse(text) }
     } catch {
@@ -31,7 +34,7 @@ export function parseTypedValue(type: ValueType, text: string, boolValue: boolea
   }
   // 빈 문자열은 null 로 취급한다 — 안 그러면 원래 null 이던 값을 열어만 보고 그대로
   // 적용해도 빈 문자열로 덮어써진다(다른 타입은 이미 빈 입력을 null 로 되돌린다).
-  return { ok: true, value: text === '' ? null : text }
+  return { ok: true, value: text === '' && nullable ? null : text }
 }
 
 export function TypedValueInput({

@@ -57,7 +57,7 @@ function EditValueModal({
 
   const handleSubmit = async () => {
     setError('')
-    const parsed = parseTypedValue(type, text, boolValue)
+    const parsed = parseTypedValue(type, text, boolValue, { nullable: field.nullable })
     if (!parsed.ok) {
       setError(parsed.error)
       return

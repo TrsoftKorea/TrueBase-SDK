@@ -66,7 +66,7 @@ function FieldValueModal({ field, initialValue, onClose, onApply }: {
   const [error, setError] = useState('')
 
   const handleApply = () => {
-    const parsed = parseTypedValue(type, text, boolValue)
+    const parsed = parseTypedValue(type, text, boolValue, { nullable: field.nullable })
     if (!parsed.ok) { setError(parsed.error); return }
     onApply(field.column_name, parsed.value)
     onClose()

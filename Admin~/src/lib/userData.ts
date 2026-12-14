@@ -6,7 +6,8 @@ import type { ProjectTarget } from './projectTarget'
 import type { ValueType } from '../components/ui/TypedValueField'
 
 export type UserDataCol = { column_name: string; data_type: string; is_nullable: string; column_default: string | null }
-export type UserDataField = { column_name: string; data_type: string; value: unknown }
+// nullable: 빈 값(null)을 받는 칸인지. 못 받는 글자 칸은 비우면 빈 글자로 저장한다.
+export type UserDataField = { column_name: string; data_type: string; nullable: boolean; value: unknown }
 
 // 시스템이 관리하는 컬럼 — 게임 데이터가 아니라 편집 대상 필드 목록에서 뺀다.
 export const SYSTEM_COLS = new Set(['id', 'account_id', 'user_id', 'server_id', 'created_at', 'updated_at'])
@@ -36,6 +37,6 @@ export async function fetchUserDataFields(
   ])
   const fields = cols
     .filter((c) => !SYSTEM_COLS.has(c.column_name))
-    .map((c) => ({ column_name: c.column_name, data_type: c.data_type, value: row?.[c.column_name] ?? null }))
+    .map((c) => ({ column_name: c.column_name, data_type: c.data_type, nullable: c.is_nullable !== 'NO', value: row?.[c.column_name] ?? null }))
   return { fields, row }
 }
