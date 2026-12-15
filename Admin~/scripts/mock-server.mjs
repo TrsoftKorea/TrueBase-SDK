@@ -713,6 +713,12 @@ http.createServer(async (req, res) => {
       publishing = true
       try { return json(res, 200, await publish(body)) } finally { publishing = false }
     }
+    // 가이드 문서는 이 미리보기에 없다 — 실제 사이트의 같은 경로(쿼리 포함)로 넘긴다. 안 넘기면 콘솔 화면이 열린다.
+    const { pathname } = new URL(req.url, `http://localhost:${PORT}`)
+    if (pathname === '/docs' || pathname.startsWith('/docs/')) {
+      res.writeHead(302, { Location: `${LIVE_URL}${req.url}`, 'Cache-Control': 'no-store' })
+      return res.end()
+    }
     serveStatic(req, res)
   } catch (e) {
     json(res, 500, { ok: false, error: String(e?.message ?? e).split('\n')[0] })
