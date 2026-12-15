@@ -81,7 +81,7 @@ export async function prepareApple(servicesId: string): Promise<AppleLogin> {
   let nonce = await makeNonce()
   const init = (n: { raw: string; hashed: string }) => {
     const state = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
-    // 돌아올 주소는 Services ID 에 등록한 반환 URL 과 같아야 한다(콘솔 "서비스 연결" 안내: https://truebase-support.pages.dev/).
+    // 돌아올 주소는 Services ID 에 등록한 반환 URL 과 같아야 한다(콘솔 "서비스 연결" 안내: https://support.truesoft.kr/).
     apple.auth.init({ clientId: servicesId, redirectURI: `${location.origin}/`, usePopup: true, nonce: n.hashed, state })
   }
   init(nonce)

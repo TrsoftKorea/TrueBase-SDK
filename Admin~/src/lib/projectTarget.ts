@@ -51,7 +51,8 @@ export function getProject(t: ProjectTarget): ProjectConfig {
 }
 
 // 고객센터 웹 페이지(Admin~/support). SDK 의 SupabaseSettings.customerCenterUrl 기본값과 같다.
-export const SUPPORT_PAGE_ORIGIN = 'https://truebase-support.pages.dev'
+export const SUPPORT_PAGE_ORIGIN = 'https://support.truesoft.kr'
+export const SUPPORT_PAGE_HOST = new URL(SUPPORT_PAGE_ORIGIN).host
 
 /** 게임 밖에서 여는 고객센터 주소. 백엔드 주소를 모르면 null. */
 export function supportPageUrl(t: ProjectTarget): string | null {

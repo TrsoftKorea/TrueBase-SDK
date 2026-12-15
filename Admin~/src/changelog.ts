@@ -17,6 +17,13 @@ export const itemImage = (i: ChangelogItem) => (typeof i === 'string' ? null : `
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: '2026-12-15',
+    items: [
+      '고객센터·약관·개인정보처리방침·계정 삭제의 주소 복사가 회사 도메인 주소(https://support.truesoft.kr)를 줍니다. 전에 복사해 둔 주소도 그대로 열립니다.',
+      '콘솔 주소가 https://base.truesoft.kr 로 바뀌었습니다. 옛 주소도 그대로 열립니다. 메뉴의 「SDK 가이드 문서」는 이 사이트 안(/docs/)의 가이드를 엽니다.',
+    ],
+  },
+  {
     date: '2026-12-14',
     items: [
       '플레이어 데이터의 글자 칸을 비워 저장하면 빈 글자로 저장됩니다. 빈 값을 못 받는 칸에서 저장이 실패하던 문제를 고쳤습니다.',

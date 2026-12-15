@@ -55,7 +55,7 @@ const PUBLISH_DIR = zones.loadConfig()?.batches?.dir
 if (!PUBLISH_DIR) throw new Error('.claude/zones/zones.json 에 batches.dir 이 없어 게시 묶음을 가를 수 없습니다.')
 const { foreignRoles, readLedger, releaseRole } = zones
 const BATCH_ROOT = path.join(REPO, PUBLISH_DIR)
-const LIVE_URL = 'https://truebase-admin.pages.dev'
+const LIVE_URL = 'https://base.truesoft.kr'
 const ACTIONS_URL = 'https://github.com/TrsoftKorea/TrueSoft.Supabase/actions/workflows/admin-deploy.yml'
 const TOKEN = crypto.randomBytes(24).toString('hex')
 const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`])

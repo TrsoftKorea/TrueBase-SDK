@@ -904,7 +904,7 @@ const ACTIVATE_ERRORS: Record<string, string> = {
 // ── 트루베이스 초대 저장소 ──────────────────────────────────────────────────────
 // 콘솔과 같은 주소(Cloudflare Pages)의 /hub. 대기 프로젝트에는 운영자가 없어 "새 프로젝트를 만들 수 있는 사람"과
 // "운영자로 더할 수 있는 사람"을 여기 묻는다. 운영자의 초대 표는 저장소만 확인할 수 있다(비밀값이 저장소에만 있다).
-const HUB_URL = Deno.env.get("TRUEBASE_HUB_URL") ?? "https://truebase-admin.pages.dev/hub";
+const HUB_URL = Deno.env.get("TRUEBASE_HUB_URL") ?? "https://base.truesoft.kr/hub";
 
 async function callHub<T>(action: string, params: Params): Promise<T> {
   let res: Response;

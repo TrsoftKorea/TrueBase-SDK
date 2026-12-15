@@ -398,7 +398,7 @@ export function Layout({
           {__MOCK__ && <NavLinkRow to="/design-sample" label="부품 모음" icon={Palette} accent={accent} />}
           <NavLinkRow to="/changelog" label="새 기능" icon={Sparkles} dot={unseenChanges} accent={accent} />
           <a
-            href="https://trsoftkorea.github.io/TrueSoft.Supabase/"
+            href="/docs/"
             target="_blank"
             rel="noreferrer"
             className={`${NAV_BASE} ${NAV_IDLE}`}

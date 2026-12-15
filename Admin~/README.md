@@ -84,7 +84,7 @@ supabase secrets set --project-ref <ref> \
    - 빌드 명령: `npm run build`
    - 빌드 출력 디렉터리: `dist`
 3. **환경 변수**에 `VITE_GOOGLE_CLIENT_ID` 를 등록(`Settings → Environment variables`). 프로젝트 주소는 `projects.json` 에 있다.
-4. 배포되면 `https://<프로젝트명>.pages.dev` 주소가 생긴다. **Google Cloud Console → OAuth 클라이언트 ID → 승인된 자바스크립트 원본**에 이 주소를 추가해야 로그인이 된다(1번 "설정" 섹션 참고).
+4. 콘솔 주소는 https://base.truesoft.kr 이다 — Pages 「Custom domains」에 붙인 하위 도메인이고, 카페24 DNS 의 CNAME(호스트 `base` → `truebase-admin.pages.dev`)이 가리킨다. 옛 주소 `https://truebase-admin.pages.dev` 도 같은 사이트라 계속 열린다. **Google Cloud Console → OAuth 클라이언트 ID → 승인된 자바스크립트 원본**에 로그인할 주소를 모두 넣어야 그 주소에서 로그인이 된다(1번 "설정" 섹션 참고). SDK 가이드 문서도 같은 사이트의 `/docs/` 로 함께 배포된다.
 5. 이후 `master`에 push할 때마다 자동으로 새 버전이 배포된다.
 
 SPA 라우팅(주소를 새로고침해도 화면이 유지되도록)은 `public/_redirects`가 처리한다 — Cloudflare Pages가 이 파일을 자동으로 인식한다.

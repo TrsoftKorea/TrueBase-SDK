@@ -2,7 +2,8 @@ import { Select } from '../components/ui/Select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { callAdmin, NotAuthenticatedError } from '../lib/api'
-import { getProject, type ProjectTarget } from '../lib/projectTarget'
+// 연결값 키 목록(STORE_KEYS) 안에서 쓰므로 작은 글자 이름으로 받는다 — 큰 글자 밑줄 이름은 규칙 검사가 키로 센다.
+import { getProject, SUPPORT_PAGE_HOST as supportPageHost, SUPPORT_PAGE_ORIGIN as supportPageOrigin, type ProjectTarget } from '../lib/projectTarget'
 import { setProjectLook, toProjectLook, useProjectLook } from '../lib/projectLook'
 import { ProjectIcon } from '../components/ui/ProjectIcon'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -313,7 +314,7 @@ const STORE_KEYS: StoreKeyDef[] = [
       steps: [
         'Google Cloud 콘솔에서 게임의 프로젝트를 고르고 "Google 인증 플랫폼"의 "클라이언트" 페이지를 엽니다.',
         '애플리케이션 유형이 "웹 애플리케이션"인 클라이언트를 엽니다. 게임의 구글 로그인에 쓰는 것과 같은 클라이언트입니다.',
-        '"승인된 JavaScript 원본"에 https://truebase-support.pages.dev 를 추가하고 저장합니다. "승인된 리디렉션 URI"에는 넣지 않아도 됩니다.',
+        `"승인된 JavaScript 원본"에 ${supportPageOrigin} 를 추가하고 저장합니다. "승인된 리디렉션 URI"에는 넣지 않아도 됩니다.`,
         '같은 화면의 "클라이언트 ID"를 복사합니다.',
       ],
       notes: [
@@ -372,7 +373,7 @@ const STORE_KEYS: StoreKeyDef[] = [
       steps: [
         '"인증서, 식별자 및 프로파일"에서 사이드바의 "Identifiers"를 누르고, 게임의 애플 로그인에 쓰는 Services ID를 엽니다.',
         '"Sign in with Apple"의 "Configure"를 누릅니다.',
-        '"Website URLs"의 도메인에 truebase-support.pages.dev 를, 반환 URL에 https://truebase-support.pages.dev/ 를 더합니다.',
+        `"Website URLs"의 도메인에 ${supportPageHost} 를, 반환 URL에 ${supportPageOrigin}/ 를 더합니다.`,
         '"Done" → "Continue" → "Save"를 누릅니다.',
         'Services ID 목록의 "Identifier" 값을 복사합니다. 예: com.회사이름.게임이름.Services',
       ],
