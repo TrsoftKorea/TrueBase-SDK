@@ -38,5 +38,5 @@ public async void OnClickPrivacyPolicy()
 ```
 
 ::: info 스토어에 적는 주소
-Google Play·App Store에 적는 개인정보처리방침 주소는 `https://truebase-support.pages.dev/?p=<프로젝트 ref>&view=privacy`입니다. 운영 콘솔 **고객센터 › 약관·방침**의 주소 복사로 복사합니다.
+Google Play·App Store에 적는 개인정보처리방침 주소는 `https://support.truesoft.kr/?p=<프로젝트 ref>&view=privacy`입니다. 운영 콘솔 **고객센터 › 약관·방침**의 주소 복사로 복사합니다.
 :::

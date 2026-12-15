@@ -77,7 +77,7 @@ namespace TrueBase.Unity
         [Header("고객센터")]
         [Label("고객센터 페이지 주소")]
         [Tooltip("Supabase.OpenCustomerCenterAsync() 가 게임 안 창으로 여는 페이지. 보통 바꾸지 않습니다.")]
-        public string customerCenterUrl = "https://truebase-support.pages.dev";
+        public string customerCenterUrl = "https://support.truesoft.kr";
 
         [Header("푸시 알림")]
         [Label("푸시 알림 사용")]

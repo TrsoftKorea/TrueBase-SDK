@@ -1,9 +1,14 @@
-name: Deploy VitePress to GitHub Pages
+name: Redirect old guide address
+
+# 가이드는 운영 콘솔 사이트의 /docs 아래로 옮겼다(admin-deploy.yml). 여기 GitHub Pages
+# (trsoftkorea.github.io/TrueSoft.Supabase/) 에는 같은 페이지의 새 주소로 넘겨 주는 페이지만 남긴다 —
+# 이미 퍼진 링크와 옛 SDK 의 package.json changelogUrl 이 계속 열리게.
+# 없는 주소는 GitHub Pages 가 404.html 을 보여 주므로 index.html·404.html 두 장이면 모든 주소를 받는다.
 
 on:
   push:
     branches: [main]
-    paths: ['docs~/**', 'package.json']
+    paths: ['.github/workflows/docs.yml']
   workflow_dispatch:
 
 concurrency:
@@ -24,19 +29,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: docs~/package-lock.json
-      - run: npm ci
-        working-directory: docs~
-      - run: npm run build
-        working-directory: docs~
+      - run: |
+          mkdir -p site
+          cat > site/index.html <<'EOF'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>TrueBase 가이드</title>
+          <script>
+            var p = location.pathname.replace(/^\/TrueSoft\.Supabase\/?/, '');
+            location.replace('https://base.truesoft.kr/docs/' + p + location.search + location.hash);
+          </script>
+          <a href="https://base.truesoft.kr/docs/">https://base.truesoft.kr/docs/</a>
+          EOF
+          cp site/index.html site/404.html
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs~/.vitepress/dist
+          path: site
 
   deploy:
     needs: build

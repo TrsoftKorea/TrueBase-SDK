@@ -122,7 +122,7 @@ namespace SdkAudit
             var sqlKeys = Regex.Matches(fn.Groups[1].Value, @"'([A-Z0-9_]+)'").Select(m => m.Groups[1].Value).ToHashSet();
             var sqlRel = ctx.Rel(sqlPath);
 
-            void Compare(string relPath, string blockPattern, string what)
+            void Compare(string relPath, string blockPattern, string what, string keyPattern = @"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b")
             {
                 var path = Path.Combine(ctx.Root, relPath.Replace('/', Path.DirectorySeparatorChar));
                 if (!File.Exists(path))
@@ -136,7 +136,7 @@ namespace SdkAudit
                     ctx.Report.Error($"[R16 연결값키] {relPath} 에서 {what} 를 찾지 못했습니다. 검사기가 목록을 못 읽고 있습니다.");
                     return;
                 }
-                var keys = Regex.Matches(block.Groups[1].Value, @"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b").Select(m => m.Groups[1].Value).ToHashSet();
+                var keys = Regex.Matches(block.Groups[1].Value, keyPattern).Select(m => m.Groups[1].Value).ToHashSet();
                 foreach (var k in sqlKeys.Except(keys))
                     ctx.Report.Error($"[R16 연결값키] `{k}` 가 {sqlRel} 의 ts_server_config_keys 에는 있는데 {what} 에 없습니다. ({relPath})");
                 foreach (var k in keys.Except(sqlKeys))
@@ -144,7 +144,8 @@ namespace SdkAudit
             }
 
             Compare("Admin~/supabase/functions/admin-api/index.ts", @"SERVER_CONFIG_VALID[^\n]*=\s*\{([\s\S]*?)\n\};", "콘솔 서버 SERVER_CONFIG_VALID");
-            Compare("Admin~/src/pages/Settings.tsx", @"STORE_KEYS[^\n]*=\s*\[([\s\S]*?)\n\]", "콘솔 화면 STORE_KEYS");
+            // 화면 목록의 안내 글에는 다른 상수(${SUPPORT_PAGE_ORIGIN} 등)도 섞이므로 key: '…' 만 센다.
+            Compare("Admin~/src/pages/Settings.tsx", @"STORE_KEYS[^\n]*=\s*\[([\s\S]*?)\n\]", "콘솔 화면 STORE_KEYS", @"\bkey:\s*'([A-Z][A-Z0-9_]+)'");
 
             foreach (var path in Directory.GetFiles(edgeDir, "*.ts", SearchOption.AllDirectories))
             {

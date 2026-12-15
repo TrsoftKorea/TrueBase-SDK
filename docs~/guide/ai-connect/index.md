@@ -35,7 +35,7 @@ AI가 플레이어에게 닿는 변경을 요청하면 바로 실행되지 않�
 ## 1. Claude 에 연결하기 {#claude}
 
 1. claude.ai의 **설정 › 커넥터**에서 **커스텀 커넥터 추가**를 누릅니다.
-2. 주소에 `https://truebase-admin.pages.dev/mcp` 를 넣습니다. 클라이언트 ID와 비밀값은 비워 둡니다.
+2. 주소에 `https://base.truesoft.kr/mcp` 를 넣습니다. 클라이언트 ID와 비밀값은 비워 둡니다.
 3. **연결**을 누르면 운영 콘솔 로그인 화면이 뜹니다. 운영 콘솔 계정으로 로그인하고 **허용**을 누릅니다.
 
 연결 주소는 운영 콘솔에 로그인하면 처음 나오는 프로젝트 선택 화면의 **AI 연결** 버튼에서도 복사할 수 있습니다. 이 버튼은 트루베이스 구성원으로 초대받은 계정에만 보입니다.
@@ -43,7 +43,7 @@ AI가 플레이어에게 닿는 변경을 요청하면 바로 실행되지 않�
 Claude Code 에서는 터미널에서 아래 명령으로 더한 뒤 `/mcp` 로 로그인합니다.
 
 ```bash
-claude mcp add --transport http truebase https://truebase-admin.pages.dev/mcp
+claude mcp add --transport http truebase https://base.truesoft.kr/mcp
 ```
 
 ::: warning 커넥터는 추가한 뒤 주소를 바꿀 수 없습니다

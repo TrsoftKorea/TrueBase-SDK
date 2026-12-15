@@ -4,7 +4,8 @@ export default defineConfig({
   title: 'TrueBase',
   description: 'TrueBase — Unity UPM Supabase SDK 문서',
   lang: 'ko-KR',
-  base: '/TrueSoft.Supabase/',
+  // 운영 콘솔 사이트(base.truesoft.kr)의 /docs 아래에 함께 올린다(admin-deploy.yml).
+  base: '/docs/',
 
   // 제목 없는 ::: 상자가 영어 TIP·WARNING 으로 뜨지 않게
   markdown: {
@@ -33,7 +34,7 @@ export default defineConfig({
           { text: '프로젝트 생성', link: '/guide/start/project' },
           { text: '초기 설정', link: '/guide/start/init-setup' },
           { text: '결제·로그인 키', link: '/guide/start/database-setup' },
-          { text: 'iOS 빌드', link: '/guide/start/ios-build' },
+          { text: '맥에서 빌드', link: '/guide/start/mac-build' },
           { text: '다음 단계', link: '/guide/start/next' }
         ]
       },

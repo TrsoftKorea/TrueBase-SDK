@@ -10,7 +10,7 @@
 - [**프로젝트 생성**<br><small>게임마다 서버 하나 받기</small>](/guide/start/project)
 - [**초기 설정**<br><small>게임에 서버 주소 넣기</small>](/guide/start/init-setup)
 - [**결제·로그인 키**<br><small>결제·로그인에 쓸 키 넣기</small>](/guide/start/database-setup)
-- [**iOS 빌드**<br><small>메뉴 하나로 TestFlight에 올리기</small>](/guide/start/ios-build)
+- [**맥에서 빌드**<br><small>메뉴 하나로 출시용 빌드 올리기</small>](/guide/start/mac-build)
 - [**다음 단계**<br><small>만들려는 기능 찾아가기</small>](/guide/start/next)
 
 </div>

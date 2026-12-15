@@ -7,23 +7,23 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 
-namespace TrueBase.Editor.IosBuild
+namespace TrueBase.Editor.MacBuild
 {
     /// <summary>맥 접속 확인과 이 PC 의 접속 키 등록.</summary>
-    internal static class IosBuildMac
+    internal static class MacBuildConnection
     {
         public static async Task<(bool Ok, string Message)> CheckAsync()
         {
-            if (!IosBuildSettings.IsConfigured)
+            if (!MacBuildSettings.IsConfigured)
                 return (false, "맥 주소와 계정을 넣으세요.");
 
             var output = new StringBuilder();
             int code;
             try
             {
-                var script = IosBuildShell.RemotePath(IosBuildSettings.RemoteScript);
-                code = await IosBuildShell.RunAsync(IosBuildShell.Ssh,
-                    IosBuildShell.SshArguments($"test -f {script} && echo script-ok || echo script-missing"),
+                var script = MacBuildShell.RemotePath(MacBuildSettings.RemoteCommand);
+                code = await MacBuildShell.RunAsync(MacBuildShell.Ssh,
+                    MacBuildShell.SshArguments($"test -f {script} && echo script-ok || echo script-missing"),
                     line => { lock (output) output.AppendLine(line); }, CancellationToken.None);
             }
             catch (Exception e)
@@ -35,7 +35,7 @@ namespace TrueBase.Editor.IosBuild
             if (code == 0 && text.Contains("script-ok"))
                 return (true, "연결됨");
             if (code == 0 && text.Contains("script-missing"))
-                return (false, $"접속은 되지만 맥에 빌드 명령이 없습니다: {IosBuildSettings.RemoteScript}");
+                return (false, $"접속은 되지만 맥에 빌드 명령이 없습니다: {MacBuildSettings.RemoteCommand}");
             if (text.Contains("Permission denied"))
                 return (false, "이 PC 가 맥에 등록되지 않았습니다. 「이 PC 등록」을 누르세요.");
             return (false, "맥에 접속하지 못했습니다. 주소·계정과 맥의 원격 로그인 설정을 확인하세요.\n" + text.Trim());
@@ -47,7 +47,7 @@ namespace TrueBase.Editor.IosBuild
         /// </summary>
         public static void RegisterThisPc()
         {
-            if (!IosBuildSettings.IsConfigured)
+            if (!MacBuildSettings.IsConfigured)
             {
                 EditorUtility.DisplayDialog("iOS 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
                 return;
@@ -58,7 +58,7 @@ namespace TrueBase.Editor.IosBuild
             {
                 publicKey = EnsureKey();
             }
-            catch (IosBuildException e)
+            catch (MacBuildException e)
             {
                 EditorUtility.DisplayDialog("iOS 빌드", e.Message, "확인");
                 return;
@@ -69,21 +69,21 @@ namespace TrueBase.Editor.IosBuild
             const string remote = "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && cat > ~/.ssh/.truebase_key && " +
                                   "{ grep -qxFf ~/.ssh/.truebase_key ~/.ssh/authorized_keys || { echo >> ~/.ssh/authorized_keys; cat ~/.ssh/.truebase_key >> ~/.ssh/authorized_keys; }; } && " +
                                   "rm -f ~/.ssh/.truebase_key && chmod 600 ~/.ssh/authorized_keys && echo REGISTERED";
-            var sshArgs = IosBuildShell.Join(new[] { "-o", "StrictHostKeyChecking=accept-new", IosBuildSettings.Target, remote });
+            var sshArgs = MacBuildShell.Join(new[] { "-o", "StrictHostKeyChecking=accept-new", MacBuildSettings.Target, remote });
 
             if (Application.platform == RuntimePlatform.WindowsEditor)
             {
                 if (!EditorUtility.DisplayDialog("이 PC 등록",
-                        $"새 창이 열리면 맥({IosBuildSettings.Target})의 로그인 비밀번호를 넣으세요.\nREGISTERED 가 보이면 창을 닫고 「접속 확인」을 누르세요.",
+                        $"새 창이 열리면 맥({MacBuildSettings.Target})의 로그인 비밀번호를 넣으세요.\nREGISTERED 가 보이면 창을 닫고 「접속 확인」을 누르세요.",
                         "창 열기", "취소"))
                     return;
 
-                var line = $"type {IosBuildShell.Quote(publicKey)} | {IosBuildShell.Quote(IosBuildShell.Ssh)} {sshArgs}";
+                var line = $"type {MacBuildShell.Quote(publicKey)} | {MacBuildShell.Quote(MacBuildShell.Ssh)} {sshArgs}";
                 Process.Start(new ProcessStartInfo("cmd.exe", "/k \"" + line + "\"") { UseShellExecute = true });
                 return;
             }
 
-            var command = $"cat '{publicKey}' | ssh -o StrictHostKeyChecking=accept-new {IosBuildSettings.Target} '{remote}'";
+            var command = $"cat '{publicKey}' | ssh -o StrictHostKeyChecking=accept-new {MacBuildSettings.Target} '{remote}'";
             EditorGUIUtility.systemCopyBuffer = command;
             EditorUtility.DisplayDialog("이 PC 등록", "터미널에 붙여 넣고 맥 비밀번호를 넣으세요. 명령을 복사해 두었습니다.\n\n" + command, "확인");
         }
@@ -91,12 +91,12 @@ namespace TrueBase.Editor.IosBuild
         /// <summary>쓸 공개 키 경로. 설정한 키 → 기본 키 → 새로 만든 ed25519 순.</summary>
         private static string EnsureKey()
         {
-            var configured = IosBuildSettings.KeyFile;
+            var configured = MacBuildSettings.KeyFile;
             if (configured.Length > 0)
             {
                 var pub = configured + ".pub";
                 if (!File.Exists(pub))
-                    throw new IosBuildException($"공개 키 파일이 없습니다: {pub}");
+                    throw new MacBuildException($"공개 키 파일이 없습니다: {pub}");
                 return pub;
             }
 
@@ -110,12 +110,12 @@ namespace TrueBase.Editor.IosBuild
 
             Directory.CreateDirectory(sshFolder);
             var key = Path.Combine(sshFolder, "id_ed25519");
-            using var process = IosBuildShell.StartProcess(IosBuildShell.SshKeygen, IosBuildShell.Join(new[] { "-t", "ed25519", "-N", "", "-q", "-f", key }));
+            using var process = MacBuildShell.StartProcess(MacBuildShell.SshKeygen, MacBuildShell.Join(new[] { "-t", "ed25519", "-N", "", "-q", "-f", key }));
             process.StandardInput.Close();
             var error = process.StandardError.ReadToEnd();
             process.WaitForExit();
             if (process.ExitCode != 0 || !File.Exists(key + ".pub"))
-                throw new IosBuildException("접속 키를 만들지 못했습니다. " + error.Trim());
+                throw new MacBuildException("접속 키를 만들지 못했습니다. " + error.Trim());
             return key + ".pub";
         }
     }

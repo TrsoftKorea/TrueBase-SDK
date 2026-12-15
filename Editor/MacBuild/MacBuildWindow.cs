@@ -3,58 +3,49 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-namespace TrueBase.Editor.IosBuild
+namespace TrueBase.Editor.MacBuild
 {
     /// <summary>
-    /// <c>TrueSoft &gt; Supabase &gt; iOS 빌드</c> — 이 PC 에서 Xcode 프로젝트를 만들어 맥에 보내고,
-    /// 맥이 빌드·업로드까지 한다. 맥 접속 값은 PC 마다 따로 둔다.
+    /// <c>TrueSoft &gt; Supabase &gt; 맥에서 빌드</c> — 깃허브에 올린 커밋 번호를 맥에 보내 맥이 빌드·업로드한다.
+    /// 맥 접속 값은 PC 마다 따로 둔다.
     /// </summary>
-    internal sealed class IosBuildWindow : EditorWindow
+    internal sealed class MacBuildWindow : EditorWindow
     {
         private const int ShownLines = 300;
         private const int ShownChars = 12000;
+
+        private static readonly string[] PlatformNames = { "iOS", "안드로이드" };
+        private static readonly string[] StoreNames = { "구글 플레이", "원스토어" };
+        private static readonly string[] FormatNames = { "aab", "apk" };
 
         private bool _showMac;
         private string _buildNumber = "";
         private string _checkMessage;
         private bool _checkOk;
         private bool _checking;
-        private string _builderName;
-        private bool _defaultBuilder;
         private Vector2 _scroll;
         private bool _follow = true;
         private Rect _logRect;
         private int _seenVersion = -1;
         private string _logText = "";
-        private IosBuildJob _logJob;
+        private MacBuildJob _logJob;
         private double _nextRepaint;
 
-        [MenuItem("TrueSoft/Supabase/iOS 빌드")]
+        [MenuItem("TrueSoft/Supabase/맥에서 빌드")]
         public static void Open()
         {
-            var window = GetWindow<IosBuildWindow>("iOS 빌드");
-            window.minSize = new Vector2(420, 420);
+            var window = GetWindow<MacBuildWindow>("맥에서 빌드");
+            window.minSize = new Vector2(420, 460);
         }
 
         private void OnEnable()
         {
-            _showMac = !IosBuildSettings.IsConfigured;
-            try
-            {
-                var type = IosBuildJob.FindBuilderType();
-                _defaultBuilder = type == null;
-                _builderName = type == null ? "이 에디터에서 바로 빌드" : type.Name;
-            }
-            catch (Exception e)
-            {
-                _defaultBuilder = false;
-                _builderName = e.Message;
-            }
+            _showMac = !MacBuildSettings.IsConfigured;
         }
 
         private void Update()
         {
-            var job = IosBuildJob.Current;
+            var job = MacBuildJob.Current;
             if (job == null)
                 return;
 
@@ -66,7 +57,7 @@ namespace TrueBase.Editor.IosBuild
             }
             else if (job.Running && EditorApplication.timeSinceStartup >= _nextRepaint)
             {
-                // 진행률을 모르는 단계의 움직이는 막대. 너무 자주 그리지 않는다.
+                // 움직이는 진행 막대. 너무 자주 그리지 않는다.
                 _nextRepaint = EditorApplication.timeSinceStartup + 0.1;
                 Repaint();
             }
@@ -74,7 +65,7 @@ namespace TrueBase.Editor.IosBuild
 
         private void OnGUI()
         {
-            var job = IosBuildJob.Current;
+            var job = MacBuildJob.Current;
             var running = job != null && job.Running;
 
             using (new EditorGUI.DisabledScope(running))
@@ -96,26 +87,24 @@ namespace TrueBase.Editor.IosBuild
 
         private void DrawMac()
         {
-            _showMac = EditorGUILayout.Foldout(_showMac, IosBuildSettings.IsConfigured ? "맥 연결  " + IosBuildSettings.Target : "맥 연결", true);
+            _showMac = EditorGUILayout.Foldout(_showMac, MacBuildSettings.IsConfigured ? "맥 연결  " + MacBuildSettings.Target : "맥 연결", true);
             if (!_showMac)
                 return;
 
             using (new EditorGUI.IndentLevelScope())
             {
                 EditorGUI.BeginChangeCheck();
-                var host = EditorGUILayout.TextField("주소", IosBuildSettings.Host);
-                var user = EditorGUILayout.TextField("계정", IosBuildSettings.User);
-                var key = EditorGUILayout.TextField("접속 키", IosBuildSettings.KeyFile);
+                var host = EditorGUILayout.TextField("주소", MacBuildSettings.Host);
+                var user = EditorGUILayout.TextField("계정", MacBuildSettings.User);
+                var key = EditorGUILayout.TextField("접속 키", MacBuildSettings.KeyFile);
                 Hint("비우면 이 PC 의 기본 키");
-                var root = EditorGUILayout.TextField("맥 작업 폴더", IosBuildSettings.RemoteRoot);
-                var script = EditorGUILayout.TextField("맥 빌드 명령", IosBuildSettings.RemoteScript);
+                var command = EditorGUILayout.TextField("맥 빌드 명령", MacBuildSettings.RemoteCommand);
                 if (EditorGUI.EndChangeCheck())
                 {
-                    IosBuildSettings.Host = host;
-                    IosBuildSettings.User = user;
-                    IosBuildSettings.KeyFile = key;
-                    IosBuildSettings.RemoteRoot = root;
-                    IosBuildSettings.RemoteScript = script;
+                    MacBuildSettings.Host = host;
+                    MacBuildSettings.User = user;
+                    MacBuildSettings.KeyFile = key;
+                    MacBuildSettings.RemoteCommand = command;
                     _checkMessage = null;
                 }
             }
@@ -131,7 +120,7 @@ namespace TrueBase.Editor.IosBuild
                 }
                 if (GUILayout.Button("이 PC 등록", GUILayout.Width(100)))
                 {
-                    IosBuildMac.RegisterThisPc();
+                    MacBuildConnection.RegisterThisPc();
                     GUIUtility.ExitGUI();
                 }
             }
@@ -146,7 +135,7 @@ namespace TrueBase.Editor.IosBuild
             _checkMessage = null;
             try
             {
-                var (ok, message) = await IosBuildMac.CheckAsync();
+                var (ok, message) = await MacBuildConnection.CheckAsync();
                 _checkOk = ok;
                 _checkMessage = message;
             }
@@ -166,30 +155,51 @@ namespace TrueBase.Editor.IosBuild
 
         private void DrawOptions()
         {
-            EditorGUILayout.LabelField("Xcode 만들기", _builderName);
-            if (_defaultBuilder)
+            var platform = (MacBuildPlatform)EditorGUILayout.Popup("플랫폼", (int)MacBuildSettings.Platform, PlatformNames);
+            if (platform != MacBuildSettings.Platform)
+                MacBuildSettings.Platform = platform;
+
+            string uploadLabel;
+            var uploadable = true;
+            if (platform == MacBuildPlatform.Android)
             {
-                var blocked = DefaultXcodeBuilder.BlockReason();
-                if (blocked != null)
-                    EditorGUILayout.HelpBox(blocked, MessageType.Warning);
+                var store = (MacBuildStore)EditorGUILayout.Popup("스토어", (int)MacBuildSettings.Store, StoreNames);
+                if (store != MacBuildSettings.Store)
+                    MacBuildSettings.Store = store;
+                var format = (MacBuildFormat)EditorGUILayout.Popup("파일 형식", (int)MacBuildSettings.Format, FormatNames);
+                if (format != MacBuildSettings.Format)
+                    MacBuildSettings.Format = format;
+
+                uploadLabel = "플레이 내부 테스트 업로드";
+                uploadable = store == MacBuildStore.Google && format == MacBuildFormat.Aab;
             }
-            var upload = EditorGUILayout.Toggle("TestFlight 업로드", IosBuildSettings.Upload);
-            if (upload != IosBuildSettings.Upload)
-                IosBuildSettings.Upload = upload;
+            else
+            {
+                uploadLabel = "TestFlight 업로드";
+            }
+
+            using (new EditorGUI.DisabledScope(!uploadable))
+            {
+                var upload = EditorGUILayout.Toggle(uploadLabel, uploadable && MacBuildSettings.Upload);
+                if (uploadable && upload != MacBuildSettings.Upload)
+                    MacBuildSettings.Upload = upload;
+            }
+            if (!uploadable)
+                Hint("파일만 만듭니다");
+
             _buildNumber = EditorGUILayout.TextField("빌드 번호", _buildNumber);
-            Hint("비우면 맥 빌드 명령이 정함");
+            Hint("비우면 스토어의 마지막 번호 + 1");
         }
 
-        private void DrawRun(IosBuildJob job, bool running)
+        private void DrawRun(MacBuildJob job, bool running)
         {
+            if (job != null && job.Uncommitted > 0)
+                EditorGUILayout.HelpBox($"커밋하지 않은 변경 {job.Uncommitted}개는 이번 빌드에 들어가지 않습니다.", MessageType.Warning);
+
             if (running)
             {
-                var fraction = job.Fraction;
                 var rect = EditorGUILayout.GetControlRect(false, 20);
-                if (fraction >= 0f)
-                    EditorGUI.ProgressBar(rect, fraction, $"{job.Stage}  {fraction * 100f:0}%");
-                else
-                    EditorGUI.ProgressBar(rect, Mathf.PingPong((float)EditorApplication.timeSinceStartup * 0.5f, 1f), job.Stage);
+                EditorGUI.ProgressBar(rect, Mathf.PingPong((float)EditorApplication.timeSinceStartup * 0.5f, 1f), job.Stage);
 
                 EditorGUILayout.Space(4);
                 using (new EditorGUILayout.HorizontalScope())
@@ -204,7 +214,7 @@ namespace TrueBase.Editor.IosBuild
             if (job != null)
             {
                 if (job.Succeeded)
-                    EditorGUILayout.HelpBox(job.Upload ? "업로드까지 끝났습니다." : "맥에 빌드를 만들었습니다.", MessageType.Info);
+                    EditorGUILayout.HelpBox(string.IsNullOrEmpty(job.Result) ? "끝났습니다." : job.Result, MessageType.Info);
                 else if (job.Canceled)
                     EditorGUILayout.HelpBox(job.Error, MessageType.Info);
                 else if (!string.IsNullOrEmpty(job.Error))
@@ -230,44 +240,40 @@ namespace TrueBase.Editor.IosBuild
             {
                 if (!int.TryParse(text, out var parsed) || parsed <= 0)
                 {
-                    EditorUtility.DisplayDialog("iOS 빌드", "빌드 번호는 1 이상의 숫자로 넣으세요.", "확인");
+                    EditorUtility.DisplayDialog("맥에서 빌드", "빌드 번호는 1 이상의 숫자로 넣으세요.", "확인");
                     return;
                 }
                 number = parsed;
             }
 
-            string blocked = null;
-            if (!IosBuildSettings.IsConfigured)
+            if (!MacBuildSettings.IsConfigured)
             {
                 _showMac = true;
-                blocked = "맥 주소와 계정을 먼저 넣으세요.";
-            }
-            else if (EditorApplication.isPlayingOrWillChangePlaymode)
-                blocked = "플레이 모드를 끈 뒤 누르세요.";
-            else if (EditorApplication.isCompiling)
-                blocked = "컴파일이 끝난 뒤 누르세요.";
-            else if (_defaultBuilder)
-                blocked = DefaultXcodeBuilder.BlockReason();
-
-            if (blocked != null)
-            {
-                EditorUtility.DisplayDialog("iOS 빌드", blocked, "확인");
+                EditorUtility.DisplayDialog("맥에서 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
                 return;
             }
 
-            // 기본 단계는 BuildPlayer 를 동기로 돌린다. 버튼 처리(OnGUI) 안에서 돌리면 레이아웃이 꼬이므로 다음 틱으로 넘긴다.
-            var upload = IosBuildSettings.Upload;
-            EditorApplication.delayCall += () =>
+            var platform = MacBuildSettings.Platform;
+            var store = MacBuildSettings.Store;
+            var format = MacBuildSettings.Format;
+            var uploadable = platform == MacBuildPlatform.Ios || (store == MacBuildStore.Google && format == MacBuildFormat.Aab);
+            var options = new MacBuildOptions
             {
-                if (IosBuildJob.Start(upload, number))
-                {
-                    _buildNumber = "";
-                    _follow = true;
-                }
+                Platform = platform,
+                Store = store,
+                Format = format,
+                Upload = uploadable && MacBuildSettings.Upload,
+                BuildNumber = number,
             };
+
+            if (MacBuildJob.Start(options))
+            {
+                _buildNumber = "";
+                _follow = true;
+            }
         }
 
-        private void DrawLog(IosBuildJob job)
+        private void DrawLog(MacBuildJob job)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -282,8 +288,8 @@ namespace TrueBase.Editor.IosBuild
 
             // 사용자가 휠로 올려 읽기 시작하면 맨 아래 따라가기를 멈춘다.
             var e = Event.current;
-            if (e.type == EventType.ScrollWheel && _logRect.Contains(e.mousePosition))
-                _follow = e.delta.y > 0 && _follow;
+            if (e.type == EventType.ScrollWheel && _logRect.Contains(e.mousePosition) && e.delta.y < 0)
+                _follow = false;
 
             _scroll = EditorGUILayout.BeginScrollView(_scroll, GUILayout.ExpandHeight(true));
             GUILayout.Label(_logText, EditorStyles.wordWrappedMiniLabel);
@@ -302,7 +308,7 @@ namespace TrueBase.Editor.IosBuild
         }
 
         // 화면 글은 줄 수와 글자 수를 함께 자른다. IMGUI 글자 하나가 너무 길면 끝이 잘려 최근 줄이 안 보인다.
-        private void RebuildLogText(IosBuildJob job)
+        private void RebuildLogText(MacBuildJob job)
         {
             _logJob = job;
             var lines = job.Lines;

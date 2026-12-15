@@ -18,4 +18,4 @@ https://github.com/trsoftkorea/TrueSoft.Supabase.git
 
 설정·인증·유저 데이터·Remote Config·인앱 결제 등 **모든 사용법은 가이드 문서**에서 확인하세요.
 
-📖 **[가이드 문서 보기 →](https://trsoftkorea.github.io/TrueSoft.Supabase/)**
+📖 **[가이드 문서 보기 →](https://base.truesoft.kr/docs/)**

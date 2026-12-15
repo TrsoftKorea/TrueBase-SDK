@@ -1,13 +1,13 @@
 {
   "name": "com.truesoft.supabase",
-  "version": "0.11.11",
+  "version": "0.12.0",
   "displayName": "TrueBase",
   "description": "Unity UPM package for Supabase Auth, REST API, and Edge Functions.",
   "unity": "2022.3",
   "author": {
     "name": "Truesoft"
   },
-  "changelogUrl": "https://trsoftkorea.github.io/TrueSoft.Supabase/guide/updates.html",
+  "changelogUrl": "https://base.truesoft.kr/docs/guide/updates.html",
   "dependencies": {
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   },

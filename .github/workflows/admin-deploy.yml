@@ -9,7 +9,7 @@ name: Deploy Admin to Cloudflare Pages
 on:
   push:
     branches: [main]
-    paths: ['Admin~/**', '.github/workflows/admin-deploy.yml']
+    paths: ['Admin~/**', 'docs~/**', '.github/workflows/admin-deploy.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: Admin~/package-lock.json
+          cache-dependency-path: |
+            Admin~/package-lock.json
+            docs~/package-lock.json
       - run: npm ci
         working-directory: Admin~
       # 전부 공개돼도 되는 값(README 참고).
@@ -36,6 +38,13 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: 782622202301-336bs6o064t4i739lcuo1e4idkh8kkt2.apps.googleusercontent.com
           # 배포 판의 version.json — 미리보기 게시 띠가 실제 콘솔이 최신인지 이걸로 본다.
           VITE_BUILD_SHA: ${{ github.sha }}
+      # 가이드 문서는 콘솔 사이트의 /docs 아래에 함께 올린다(docs~/.vitepress/config.ts 의 base).
+      # 있는 파일이 콘솔의 `/* /index.html` 보다 먼저고, /docs 아래 없는 주소는 docs/404.html 이 받는다.
+      - run: npm ci
+        working-directory: docs~
+      - run: npm run build
+        working-directory: docs~
+      - run: cp -r docs~/.vitepress/dist Admin~/dist/docs
       # 첫 실행 때만 필요 — 프로젝트가 이미 있으면 에러가 나지만 그냥 넘어간다.
       - uses: cloudflare/wrangler-action@v3
         continue-on-error: true
