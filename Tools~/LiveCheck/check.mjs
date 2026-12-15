@@ -17,7 +17,7 @@ import {
 } from '../lib/supabase-cli.mjs'
 import {
   CUSTOM_TABLES, fileFunctions, fileCronNames, fileTableColumns,
-  compareProjects, compareFunctionsToFile, compareCron, compareEdgeLists, firstDiffLine,
+  compareProjects, compareFunctionsToFile, compareCron, compareEdgeLists, edgeCacheKey, edgeDownloads, firstDiffLine,
 } from './compare.mjs'
 
 exitOnStop()
@@ -89,20 +89,14 @@ if (only !== 'db') {
   ])
   const repo = pick ? new Map([...all].filter(([slug]) => pick.has(slug))) : all
   const lists = await Promise.all(projects.map(async (p) => ({ ...p, functions: await functionsOfAsync(p.ref) })))
-  report('서버 함수 목록·게임끼리 코드', compareEdgeLists(lists, [...all.keys()], pick),
+  report('서버 함수 목록·로그인 검사', compareEdgeLists(lists, [...all.keys()], pick),
     pick ? `${[...pick].join(', ')}만` : `저장소 ${repo.size}개`)
 
-  // 첫 게임의 배포 코드를 저장소와 본다. 다른 게임은 위에서 요약값으로 첫 게임과 맞췄다.
+  // 서버 요약값(ezbr_sha256)은 올린 시기의 묶는 도구에 따라 같은 코드도 다르게 나온다(2026-12-15 확인 — 16개가 다르다고
+  // 나왔는데 코드는 전부 같았다). 그래서 요약값은 "같으면 같다"로만 쓰고, 다르면 그 게임의 코드를 내려받아 저장소와 본다.
   const cache = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, 'utf8')) : {}
-  const live = new Map(lists[0].functions.map((f) => [f.slug, f]))
   const sha = (t) => createHash('sha256').update(t.replace(/\r/g, '')).digest('hex')
-  const problems = []
-  let downloaded = 0
-  const work = join(EMPTY, 'download')
-  mkdirSync(work, { recursive: true })
-  for (const [slug, path] of repo) {
-    const deployed = live.get(slug)
-    if (!deployed) continue
+  const repoCode = new Map([...repo].map(([slug, path]) => {
     // 함수 폴더의 .ts 전부를 본다 — index.ts 가 같은 폴더의 다른 파일(콘솔 서버의 AI 허용 목록 등)을 가져다 쓴다.
     // 함수가 가져다 쓰지 않는 파일(다른 곳만 쓰는 파일)은 배포에 안 들어가므로 index.ts 에서 따라간 것만 본다.
     const dir = dirname(path)
@@ -115,24 +109,33 @@ if (only !== 'db') {
     }
     names.sort()
     const sources = new Map(names.map((n) => [n, readFileSync(join(dir, n), 'utf8')]))
-    const repoSha = sha(names.map((n) => `${n}\n${sources.get(n)}`).join('\n'))
-    const c = cache[slug]
-    if (c && c.repo === repoSha && c.live === deployed.ezbr_sha256) continue
-    downloaded++
-    const r = await cliAsync(['functions', 'download', slug, '--project-ref', lists[0].ref, '--use-api'], { workdir: work })
-    const got = join(work, 'supabase', 'functions', slug)
-    if (!r.ok || !existsSync(join(got, 'index.ts'))) { problems.push(`서버 함수 ${slug} — 내려받기 실패: ${failText(r).split('\n')[0]}`); continue }
-    const diffs = []
-    for (const n of names) {
-      if (!existsSync(join(got, n))) { diffs.push(`${n} 배포본에 없음`); continue }
-      const line = firstDiffLine(readFileSync(join(got, n), 'utf8'), sources.get(n))
-      if (line) diffs.push(`${n} ${line}줄부터`)
+    return [slug, { sources, sha: sha(names.map((n) => `${n}\n${sources.get(n)}`).join('\n')) }]
+  }))
+
+  const targets = edgeDownloads(lists, new Map([...repoCode].map(([slug, c]) => [slug, c.sha])), cache)
+  // 게임마다 폴더를 나눠 함께 받는다 — 한 폴더에 받으면 앞 게임의 코드를 이 게임 것으로 읽을 수 있다.
+  const found = await Promise.all(lists.map(async (p) => {
+    const work = join(EMPTY, 'download', p.ref)
+    mkdirSync(work, { recursive: true })
+    const problems = []
+    for (const { slug, live } of targets.filter((d) => d.ref === p.ref)) {
+      const { sources, sha: repoSha } = repoCode.get(slug)
+      const r = await cliAsync(['functions', 'download', slug, '--project-ref', p.ref, '--use-api'], { workdir: work })
+      const got = join(work, 'supabase', 'functions', slug)
+      if (!r.ok || !existsSync(join(got, 'index.ts'))) { problems.push(`서버 함수 ${slug} — ${p.name} 내려받기 실패: ${failText(r).split('\n')[0]}`); continue }
+      const diffs = []
+      for (const [n, source] of sources) {
+        if (!existsSync(join(got, n))) { diffs.push(`${n} 배포본에 없음`); continue }
+        const line = firstDiffLine(readFileSync(join(got, n), 'utf8'), source)
+        if (line) diffs.push(`${n} ${line}줄부터`)
+      }
+      if (diffs.length) problems.push(`서버 함수 ${slug} — ${p.name} 에 배포된 코드가 저장소와 다름(${diffs.join(', ')}). 배포하지 않은 수정이 있거나 서버에서 직접 고쳤습니다`)
+      else cache[edgeCacheKey(p.ref, slug)] = { repo: repoSha, live }
     }
-    if (diffs.length) problems.push(`서버 함수 ${slug} — 배포된 코드가 저장소와 다름(${diffs.join(', ')}). 배포하지 않은 수정이 있거나 서버에서 직접 고쳤습니다`)
-    else cache[slug] = { repo: repoSha, live: deployed.ezbr_sha256 }
-  }
+    return problems
+  }))
   writeFileSync(CACHE, JSON.stringify(cache, null, 2))
-  report(`서버 함수 코드 ↔ 저장소(${lists[0].name})`, problems, `${repo.size}개 중 ${downloaded}개 내려받아 비교, 나머지는 지난번 확인과 같음`)
+  report('서버 함수 코드 ↔ 저장소', found.flat(), `게임마다 ${repo.size}개 · ${targets.length}개 내려받아 비교, 나머지는 지난번 확인과 같음`)
 }
 
 const passed = results.filter(Boolean).length

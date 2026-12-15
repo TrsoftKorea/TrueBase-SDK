@@ -1684,7 +1684,7 @@ create table if not exists public.anonymous_recovery_tokens (
   fingerprint_hash text not null,
   server_id uuid not null references public.game_servers (id) on delete restrict,
   refresh_token text not null,
-  account_id uuid null references auth.users (id) on delete set null,
+  account_id uuid null references auth.users (id) on delete cascade,
   updated_at timestamptz not null default now(),
   primary key (fingerprint_hash, server_id)
 );
@@ -1789,6 +1789,8 @@ begin
   end if;
 end $$;
 
+-- 계정이 지워지면 복구용 기기 값도 함께 지운다. 외래 키가 맡아야 한다 — auth.users 의 삭제 트리거로 지우면
+-- on delete set null 이 이름순으로 먼저 돌아 계정 칸을 비우고, 트리거는 지울 행을 못 찾는다.
 do $$
 begin
   if not exists (
@@ -1799,10 +1801,15 @@ begin
     where n.nspname = 'public'
       and t.relname = 'anonymous_recovery_tokens'
       and c.conname = 'anonymous_recovery_tokens_account_id_fkey'
+      and c.confdeltype = 'c'
   ) then
     alter table public.anonymous_recovery_tokens
+      drop constraint if exists anonymous_recovery_tokens_account_id_fkey;
+    alter table public.anonymous_recovery_tokens
       add constraint anonymous_recovery_tokens_account_id_fkey
-      foreign key (account_id) references auth.users (id) on delete set null;
+      foreign key (account_id) references auth.users (id) on delete cascade;
+    -- 계정이 지워진 뒤 계정 칸만 비어 남은 값. SDK 는 늘 계정 번호와 함께 저장한다.
+    delete from public.anonymous_recovery_tokens where account_id is null;
   end if;
 end $$;
 
@@ -1996,7 +2003,7 @@ $$;
 revoke all on function public._ts_delete_anon_recovery_tokens_by_account_id(uuid) from public;
 revoke all on function public._ts_delete_anon_recovery_tokens_by_account_id(uuid) from anon, authenticated;
 
--- auth.users: 익명→소셜 등 연동 시 is_anonymous true→false, 또는 계정 하드 삭제 시 복구 토큰 제거
+-- auth.users: 익명→소셜 등 연동 시 is_anonymous true→false 면 복구 토큰 제거. 계정 삭제는 외래 키(cascade)가 맡는다.
 create or replace function public.ts_auth_users_anon_recovery_cleanup()
 returns trigger
 language plpgsql
@@ -2004,11 +2011,6 @@ security definer
 set search_path = public
 as $$
 begin
-  if tg_op = 'DELETE' then
-    perform public._ts_delete_anon_recovery_tokens_by_account_id(old.id);
-    return old;
-  end if;
-
   if tg_op = 'UPDATE' then
     if coalesce(old.is_anonymous, false) = true
       and coalesce(new.is_anonymous, false) = false then
@@ -2041,17 +2043,7 @@ exception
     raise notice 'trg_auth_users_anon_recovery_cleanup_u: skipped — %', sqlerrm;
 end $$;
 
-do $$
-begin
-  drop trigger if exists trg_auth_users_anon_recovery_cleanup_d on auth.users;
-  create trigger trg_auth_users_anon_recovery_cleanup_d
-    after delete on auth.users
-    for each row
-    execute function public.ts_auth_users_anon_recovery_cleanup();
-exception
-  when others then
-    raise notice 'trg_auth_users_anon_recovery_cleanup_d: skipped — %', sqlerrm;
-end $$;
+drop trigger if exists trg_auth_users_anon_recovery_cleanup_d on auth.users;
 
 -- 익명 계정에 Google 등 두 번째 identity 가 붙을 때(INSERT)에도 정리. is_anonymous 갱신 타이밍과 무관하게 동작.
 create or replace function public.ts_auth_identities_anon_recovery_cleanup()
@@ -3167,7 +3159,9 @@ grant execute on function public.ts_admin_transfer_user_server(uuid, text, text)
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
--- account_closures — 탈퇴 이력 (클라이언트 직접 접근 없음)
+-- account_closures — 계정 삭제 뒤 정리할 목록 (클라이언트 직접 접근 없음)
+-- 지우는 쪽(엣지 함수)이 삭제 직전에 적고, 남은 기록 정리(9절 ts_closed_accounts_cleanup)가 끝나면 줄을 지운다.
+-- 남아 있는 줄은 아직 정리하지 못한 계정이다 — 매일 도는 ts_closed_account_retention 이 다시 정리한다.
 -- ---------------------------------------------------------------------------
 create table if not exists public.account_closures (
   id bigint generated always as identity primary key,
@@ -3193,7 +3187,7 @@ begin
   end if;
 end $$;
 
-comment on table public.account_closures is '탈퇴 기록. PostgREST는 service role 등으로만 쓰는 것을 권장.';
+comment on table public.account_closures is '계정 삭제 뒤 정리할 목록. 정리가 끝나면 줄이 지워진다(ts_closed_accounts_cleanup). service_role 전용.';
 
 create index if not exists account_closures_user_id_idx on public.account_closures (user_id);
 create unique index if not exists account_closures_user_id_uq on public.account_closures (user_id);
@@ -4665,7 +4659,9 @@ alter table public.purchases
   add column if not exists test_checked_at  timestamptz,
   -- 결제 금액을 애플에 마지막으로 물어본 시각(옛 방식 iOS 결제 — 영수증에 가격이 없다). purchase-price-sync 가
   -- 답을 못 받은 건을 한동안 뒤로 미루는 데 쓴다.
-  add column if not exists price_checked_at timestamptz;
+  add column if not exists price_checked_at timestamptz,
+  -- 계정이 지워진 결제의 국가 — 프로필을 지우기 전에 옮겨 적는다(9절 ts_closed_accounts_cleanup). 국가별 매출이 쓴다.
+  add column if not exists country_code     text;
 
 create index if not exists purchases_is_test_idx on public.purchases (verified_at desc) where is_test;
 -- 시험 여부를 모르는 결제만 담은 색인 — 재확인이 다 끝나 0건이 된 뒤에도 매일 결제 표 전체를 훑지 않게.
@@ -4868,7 +4864,6 @@ set search_path = public
 as $$
 declare
   v_delta bigint;
-  v_n     int;
 begin
   v_delta := public.ts_purchase_paid_share(new.price_amount_krw, new.refunded_at, new.is_test, new.is_free)
            - public.ts_purchase_paid_share(old.price_amount_krw, old.refunded_at, old.is_test, old.is_free);
@@ -4879,13 +4874,6 @@ begin
     update public.user_profiles
        set total_paid_krw = greatest(total_paid_krw + v_delta, 0)
      where account_id = new.account_id;
-  elsif new.user_id is not null then
-    select count(*) into v_n from public.user_profiles where account_id is null and user_id = new.user_id;
-    if v_n = 1 then
-      update public.user_profiles
-         set total_paid_krw = greatest(total_paid_krw + v_delta, 0)
-       where account_id is null and user_id = new.user_id;
-    end if;
   end if;
   return new;
 end;
@@ -6040,6 +6028,151 @@ select cron.schedule(
   'guest-inactive-sweep',
   '20 * * * *',
   'select public.ts_guest_inactive_sweep(40)'
+);
+
+-- 4-2. 지워진 계정의 남은 기록 정리. 계정과 함께 지워지지 않는 표(외래 키가 없거나 계정 칸만 비는 표)를 여기서 다룬다.
+--      바로 지움   : 프로필, 알림 수신 설정, 채팅 제재, 콘솔이 지운 우편 표시, 정리할 목록(account_closures)
+--      주인만 지움 : 날짜별 접속(지난 통계가 그대로 나오게 아무 뜻 없는 번호로 바꾼다), 쿠폰 사용(쓴 코드가 다시 쓰이지 않게)
+--      1년 뒤 지움 : 신고, 약관 동의 — 분쟁이 생기면 증거라서. purge_at 에 적고 ts_closed_account_retention 이 지운다.
+--      안 건드림   : 결제(법정 보관, 국가만 옮겨 적는다)·결제로 받은 우편·문의(22절 3년)·채팅 메시지와 우편(각자 기간)
+--      [주의] 계정에 딸린 표를 새로 만들면 외래 키(on delete cascade)로 함께 지워지게 하거나 여기에 더한다.
+--      고객센터 웹 「계정 삭제」 화면(Admin~/support/src/deleteLocales.ts)과 각 게임의 방침도 이 목록과 맞아야 한다.
+create or replace function public.ts_closed_accounts_cleanup(p_accounts uuid[], p_closed_at timestamptz default now())
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_users text[];  -- 이 계정들의 유저 ID
+  v_gone  text[];  -- 그중 다른 계정이 쓰고 있지 않은 것(같은 구글·애플 계정으로 다시 가입하면 유저 ID 가 같다)
+  v_until timestamptz := coalesce(p_closed_at, now()) + interval '1 year';
+begin
+  if coalesce(cardinality(p_accounts), 0) = 0 then
+    return;
+  end if;
+
+  select coalesce(array_agg(distinct x.user_id), '{}') into v_users
+    from (select p.user_id from public.user_profiles p where p.account_id = any(p_accounts)
+          union all
+          select c.user_id from public.account_closures c where c.account_id = any(p_accounts)) x
+   where x.user_id is not null and x.user_id <> '';
+  select coalesce(array_agg(u), '{}') into v_gone
+    from unnest(v_users) u
+   where not exists (select 1 from public.user_profiles q
+                      where q.user_id = u and q.account_id is not null and not (q.account_id = any(p_accounts)));
+
+  update public.purchases pu set country_code = p.country_code
+    from public.user_profiles p
+   where p.account_id = any(p_accounts) and pu.account_id = p.account_id
+     and pu.country_code is null and p.country_code is not null;
+  -- 정리하지 못한 채 계정이 지워져 계정 칸이 빈 경우.
+  update public.purchases pu set country_code = p.country_code
+    from (select distinct on (q.user_id) q.user_id, q.country_code from public.user_profiles q
+           where q.account_id is null and q.user_id = any(v_users) and q.country_code is not null
+           order by q.user_id, q.last_activity_at desc nulls last) p
+   where pu.account_id is null and pu.user_id = p.user_id and pu.country_code is null;
+
+  -- 계정마다 새 번호 하나로 바꾼다 — 줄마다 다르면 재방문 통계가 끊긴다.
+  with m as materialized (select a as old_id, gen_random_uuid() as new_id from unnest(p_accounts) a)
+  update public.user_daily_activity d set account_id = m.new_id from m where d.account_id = m.old_id;
+
+  update public.coupon_redemptions set account_id = null, user_id = '', mail_id = null where account_id = any(p_accounts);
+
+  delete from public.chat_mutes       where account_id = any(p_accounts);
+  delete from public.push_preferences where user_id = any(v_gone);
+  delete from public.mail_batch_skips where user_id = any(v_gone);
+
+  update public.legal_consents set purge_at = greatest(purge_at, v_until)
+   where account_id = any(p_accounts) or user_id = any(v_gone);
+  update public.player_reports set purge_at = coalesce(purge_at, v_until)
+   where reporter_account_id = any(p_accounts) or target_account_id = any(p_accounts);
+
+  delete from public.user_profiles
+   where account_id = any(p_accounts) or (account_id is null and user_id = any(v_users));
+  delete from public.account_closures where account_id = any(p_accounts);
+end;
+$$;
+comment on function public.ts_closed_accounts_cleanup(uuid[], timestamptz) is
+  '지워지는 계정의 남은 기록 정리 — 안 쓰는 것은 지우고, 접속·쿠폰은 주인만 지우고, 신고·약관 동의는 1년 뒤 삭제로 표시. 되돌릴 수 없음. trg_account_deleted·ts_closed_account_retention·전체 초기화가 부른다.';
+revoke all on function public.ts_closed_accounts_cleanup(uuid[], timestamptz) from public, anon, authenticated, service_role;
+
+-- 삭제 전에 돈다 — 뒤에 돌면 외래 키가 계정 칸을 먼저 비워 어느 계정의 기록인지 알 수 없다.
+create or replace function public.ts_on_account_deleted()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(current_setting('app.accounts_cleaned', true), '') = '1' then
+    return old;
+  end if;
+  begin
+    perform public.ts_closed_accounts_cleanup(array[old.id]);
+  exception when others then
+    -- 정리 실패로 삭제를 막지 않는다. 목록에 남겨 매일 도는 정리가 다시 하고, 거기서도 실패하면 자동 작업 실패로 보인다.
+    raise warning '[ts_on_account_deleted] %: %', old.id, sqlerrm;
+    insert into public.account_closures (user_id, account_id, note)
+    values (coalesce((select p.user_id from public.user_profiles p where p.account_id = old.id limit 1), old.id::text), old.id, 'cleanup_retry')
+    on conflict (user_id) do update set account_id = excluded.account_id, closed_at = now(), note = excluded.note;
+  end;
+  return old;
+end;
+$$;
+revoke all on function public.ts_on_account_deleted() from public, anon, authenticated;
+drop trigger if exists trg_account_deleted on auth.users;
+create trigger trg_account_deleted
+  before delete on auth.users
+  for each row execute function public.ts_on_account_deleted();
+
+-- 매일 — 1년이 지난 신고·약관 동의를 지우고, 정리하지 못하고 남은 계정을 다시 정리한다.
+create or replace function public.ts_closed_account_retention()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r          record;
+  v_consents int;
+  v_reports  int;
+  v_retried  int := 0;
+begin
+  delete from public.legal_consents c
+   where c.purge_at < now()
+     and not exists (select 1 from public.user_profiles p where p.user_id = c.user_id and p.account_id is not null)
+     -- 아직 정리하지 못한 계정은 아래에서 기한을 새로 적은 뒤에 본다.
+     and not exists (select 1 from public.account_closures k where k.user_id = c.user_id);
+  get diagnostics v_consents = row_count;
+  delete from public.player_reports where purge_at < now();
+  get diagnostics v_reports = row_count;
+
+  for r in select c.account_id, c.closed_at from public.account_closures c
+            where c.account_id is not null
+              and not exists (select 1 from auth.users u where u.id = c.account_id)
+            order by c.closed_at loop
+    perform public.ts_closed_accounts_cleanup(array[r.account_id], r.closed_at);
+    v_retried := v_retried + 1;
+  end loop;
+
+  return jsonb_build_object('consents', v_consents, 'reports', v_reports, 'retried', v_retried);
+end;
+$$;
+comment on function public.ts_closed_account_retention() is
+  '계정 삭제 1년이 지난 신고·약관 동의를 지우고, 정리하지 못한 계정을 다시 정리한다. cron 이 매일 UTC 3시 25분에 부른다.';
+revoke all on function public.ts_closed_account_retention() from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from cron.job where jobname = 'closed-account-retention') then
+    perform cron.unschedule('closed-account-retention');
+  end if;
+end $$;
+select cron.schedule(
+  'closed-account-retention',
+  '25 3 * * *',
+  'select public.ts_closed_account_retention()'
 );
 
 -- 5. 자동 작업 실행 기록 정리 — 매일 03:40(UTC). cron.job_run_details 는 저절로 지워지지 않아 매분 작업만으로 하루
@@ -8077,7 +8210,7 @@ grant execute on function public.ts_admin_user_data_reset(uuid, text) to service
 -- 운영 콘솔 "설정 › 플레이어 전체 초기화" — 베타 종료처럼 플레이어를 처음부터 다시 받을 때 한 번 쓴다. 되돌릴 수 없다.
 -- 모든 계정(auth.users)과 계정에 딸린 플레이어 데이터를 지운다. 남기는 것: 콘솔 설정 전부, 결제(purchases·환불 기록)와
 -- 문의(support_*) — 법정 보관이라 계정 칸만 비고 유저 ID 로 남는다, 통계(일별 접속·동시접속자·채팅 수·사용량), 쿠폰 사용 기록
--- (이미 쓴 코드가 다시 쓰이지 않게), 우편 발송 내역(mail_batches — 나중에 들어온 플레이어에게 보내던 배달은 멈춘다, 안 그러면
+-- (이미 쓴 코드가 다시 쓰이지 않게) — 일별 접속과 쿠폰은 누구 것인지 지운다, 신고·약관 동의(1년 뒤 삭제), 우편 발송 내역(mail_batches — 나중에 들어온 플레이어에게 보내던 배달은 멈춘다, 안 그러면
 -- 다시 가입한 베타 플레이어가 그 우편을 또 받는다), 운영 계정(구글·애플 계정은 다시 가입해도 유저 ID 가 같아 그대로 통한다).
 -- 플레이나누 병행 게임(1절 playnanoo)은 막는다 — 나누 쪽 데이터가 남아 다음 로그인에 되돌아온다.
 -- 안전장치: 점검 중에만 돈다(접속한 플레이어가 지우는 사이에 다시 쓰지 않게), 확인 글자가 정확히 맞아야 한다.
@@ -8111,6 +8244,10 @@ begin
   if coalesce((select playnanoo from public.game_settings where id = 1), false) then
     raise exception 'reset_all_playnanoo';
   end if;
+
+  -- 남기는 표에서 누구 것인지 지우는 일은 한 번에 하고, 계정마다 도는 정리(9절 trg_account_deleted)는 건너뛴다.
+  perform public.ts_closed_accounts_cleanup((select array_agg(id) from auth.users));
+  perform set_config('app.accounts_cleaned', '1', true);
 
   foreach v_t in array v_tables loop
     execute format('delete from public.%I where true', v_t);
@@ -12302,17 +12439,14 @@ as $$
              at time zone public.ts_game_time_zone()) as since
   ),
   paid as (
-    select coalesce(nullif(prof.country_code, ''), 'unknown') as country,
+    select coalesce(nullif(prof.country_code, ''), nullif(pu.country_code, ''), 'unknown') as country,
            coalesce(pu.price_amount_krw, 0) as krw,
            pu.price_amount_krw is null as amount_unknown,
            coalesce(pu.account_id::text, pu.user_id) as payer
     from public.purchases pu
     cross join params p
     left join lateral (
-      select pr.country_code from public.user_profiles pr
-      where (pu.account_id is not null and pr.account_id = pu.account_id)
-         or (pu.account_id is null and pr.user_id = pu.user_id)
-      limit 1
+      select pr.country_code from public.user_profiles pr where pr.account_id = pu.account_id limit 1
     ) prof on true
     where pu.verified_at >= p.since and pu.refunded_at is null and pu.is_test is not true and pu.is_free is not true
   ),
@@ -12937,7 +13071,7 @@ create table if not exists public.coupon_redemptions (
   coupon_id   uuid        not null references public.coupons(id) on delete cascade,
   code        text        not null,
   kind        text        not null,
-  account_id  uuid        not null,
+  account_id  uuid,
   user_id     text        not null default '',
   mail_id     uuid,
   redeemed_at timestamptz not null default now()
@@ -12946,6 +13080,8 @@ create table if not exists public.coupon_redemptions (
 alter table public.coupon_redemptions add column if not exists kind        text        not null default 'normal';
 alter table public.coupon_redemptions add column if not exists user_id     text        not null default '';
 alter table public.coupon_redemptions add column if not exists mail_id     uuid;
+-- 계정이 지워지면 누가 썼는지만 비우고 줄은 남긴다(9절 ts_closed_accounts_cleanup) — 줄을 지우면 쓴 일회용 코드가 다시 쓰인다.
+alter table public.coupon_redemptions alter column account_id drop not null;
 alter table public.coupon_redemptions add column if not exists redeemed_at timestamptz not null default now();
 
 create unique index if not exists coupon_redemptions_code_uidx
@@ -16169,12 +16305,15 @@ create table if not exists public.player_reports (
   created_at            timestamptz not null default now()
 );
 
+-- 신고한 쪽이나 받은 쪽의 계정이 지워지고 1년 뒤. 그때 9절 ts_closed_account_retention 이 지운다. 비어 있으면 지우지 않는다.
+alter table public.player_reports add column if not exists purge_at timestamptz;
+create index if not exists player_reports_purge_idx on public.player_reports (purge_at) where purge_at is not null;
 create index if not exists player_reports_target_idx   on public.player_reports (target_account_id, created_at desc);
 create index if not exists player_reports_reporter_idx on public.player_reports (reporter_account_id, created_at desc);
 create index if not exists player_reports_status_idx   on public.player_reports (status, created_at desc);
 
 comment on table public.player_reports is
-  '플레이어 신고. 증거라 계정 삭제·전체 초기화에도 남긴다. 운영 콘솔이 처리 상태(open·resolved·dismissed)를 적는다.';
+  '플레이어 신고. 증거라 계정 삭제·전체 초기화에도 남기고, 계정 삭제 1년 뒤(purge_at) 지운다. 운영 콘솔이 처리 상태(open·resolved·dismissed)를 적는다.';
 
 alter table public.player_reports enable row level security;
 revoke all on table public.player_reports from anon, authenticated;
@@ -17793,7 +17932,10 @@ as $$
                       where p.account_id = p_account and p.withdrawn_at is not null),
     'guest_inactive_days', case when g.playnanoo then 0 else g.guest_inactive_days end,
     'withdrawal_delay_days', g.withdrawal_delay_days,
-    'web_withdrawal', g.web_withdrawal and not g.playnanoo)
+    'web_withdrawal', g.web_withdrawal and not g.playnanoo,
+    -- 저절로 지워지는 기록의 보관 일수 — 채팅은 채널마다 달라 가장 긴 것, 우편은 받을 기한이 지난 뒤부터.
+    'chat_retention_days', (select max(c.retention_days) from public.chat_channels c),
+    'mail_retention_days', (select m.expired_retention_days from public.ts_mail_settings() m))
     from public.game_settings g where g.id = 1;
 $$;
 
@@ -17827,7 +17969,7 @@ begin
 end;
 $$;
 
-comment on function public.ts_support_withdrawal_status(uuid) is '고객센터 웹 계정 삭제 — 예약 시각(없으면 null)·게스트 정리 일수·탈퇴 유예 일수. support-api 전용.';
+comment on function public.ts_support_withdrawal_status(uuid) is '고객센터 웹 계정 삭제 — 예약 시각(없으면 null)·게스트 정리 일수·탈퇴 유예 일수·채팅과 우편 보관 일수. support-api 전용.';
 comment on function public.ts_support_withdrawal_request(uuid) is '고객센터 웹 계정 삭제 예약(탈퇴 유예 일수 뒤 게임 시간대 자정). 이미 예약했으면 그 시각. support-api 전용.';
 revoke all on function public.ts_support_withdrawal_status(uuid) from public, anon, authenticated;
 revoke all on function public.ts_support_withdrawal_request(uuid) from public, anon, authenticated;
@@ -18438,6 +18580,9 @@ create table if not exists public.legal_consents (
 create index if not exists legal_consents_user_idx on public.legal_consents (user_id, agreed_at desc);
 -- 게스트가 구글·애플을 연동하면 프로필의 유저 ID 가 바뀐다. 계정 번호는 그대로라 게스트 때 동의는 이것으로 찾는다.
 create index if not exists legal_consents_account_idx on public.legal_consents (account_id, agreed_at desc);
+-- 계정이 지워지고 1년 뒤. 그때 9절 ts_closed_account_retention 이 지운다 — 같은 구글·애플 계정으로 다시 가입해 쓰고 있으면 남긴다.
+alter table public.legal_consents add column if not exists purge_at timestamptz;
+create index if not exists legal_consents_purge_idx on public.legal_consents (purge_at) where purge_at is not null;
 alter table public.legal_consents enable row level security;
 -- [의도적] 정책 없음 — 아래 함수만 쓴다.
 revoke all on table public.legal_consents from anon, authenticated;
@@ -19189,32 +19334,9 @@ create trigger trg_push_on_lobby_invite
   after insert or update of status on public.match_lobby_members
   for each row execute function public.ts_push_on_lobby_invite();
 
--- 계정이 지워지면(프로필의 account_id 가 비워진다) 수신 설정도 지운다. 기기는 account_id 로 함께 지워진다.
--- 같은 구글·애플 계정으로 다시 가입하면 user_id 가 같아서, 남겨 두면 옛 광고 수신 동의가 되살아난다.
-create or replace function public.ts_push_on_account_deleted()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not exists (select 1 from public.user_profiles where user_id = old.user_id and account_id is not null) then
-    delete from public.push_preferences where user_id = old.user_id;
-  end if;
-  return null;
-exception
-  -- 계정 삭제 안에서 돈다 — 푸시 정리가 실패해도 탈퇴 삭제는 막지 않는다.
-  when others then
-    raise warning '[ts_push_on_account_deleted] %', sqlerrm;
-    return null;
-end;
-$$;
-revoke all on function public.ts_push_on_account_deleted() from public, anon, authenticated;
+-- 계정이 지워지면 수신 설정은 9절 ts_closed_accounts_cleanup 이, 기기는 외래 키가 지운다.
 drop trigger if exists trg_push_on_account_deleted on public.user_profiles;
-create trigger trg_push_on_account_deleted
-  after update on public.user_profiles
-  for each row when (old.account_id is not null and new.account_id is null)
-  execute function public.ts_push_on_account_deleted();
+drop function if exists public.ts_push_on_account_deleted();
 
 -- ---------------------------------------------------------------------------
 -- 플레이어(SDK) — 기기 등록·해제, 수신 설정

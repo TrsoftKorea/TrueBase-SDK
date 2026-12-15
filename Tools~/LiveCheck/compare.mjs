@@ -111,7 +111,8 @@ export function compareCron(rows, names) {
 }
 
 /**
- * 서버 함수(엣지 함수) 목록 대조. lists = [{ name, functions: [{ slug, ezbr_sha256, verify_jwt }] }], repoSlugs = 저장소의 이름들.
+ * 서버 함수(엣지 함수) 목록·로그인 검사 설정 대조. 코드는 edgeDownloads 가 고른 것을 내려받아 본다.
+ * lists = [{ name, functions: [{ slug, ezbr_sha256, verify_jwt }] }], repoSlugs = 저장소의 이름들.
  */
 export function compareEdgeLists(lists, repoSlugs, pick = null) {
   const problems = []
@@ -127,11 +128,26 @@ export function compareEdgeLists(lists, repoSlugs, pick = null) {
     for (const f of p.functions) {
       const r = first.get(f.slug)
       if (!r || !seen(f.slug)) continue
-      if (r.ezbr_sha256 !== f.ezbr_sha256) problems.push(`서버 함수 ${f.slug} — ${p.name} 코드가 ${lists[0].name} 와 다름`)
       if (r.verify_jwt !== f.verify_jwt) problems.push(`서버 함수 ${f.slug} — ${p.name} 로그인 검사 설정이 ${lists[0].name} 와 다름`)
     }
   }
   return problems
+}
+
+export const edgeCacheKey = (ref, slug) => `${ref}/${slug}`
+
+/**
+ * 내려받아 저장소와 봐야 할 서버 함수. 저장소 코드와 서버 요약값이 둘 다 지난번에 같다고 본 그대로면 뺀다.
+ * lists = [{ ref, functions: [{ slug, ezbr_sha256 }] }], repoShas = Map(이름 → 저장소 코드 요약값).
+ */
+export function edgeDownloads(lists, repoShas, cache) {
+  return lists.flatMap((p) => p.functions
+    .filter((f) => repoShas.has(f.slug))
+    .filter((f) => {
+      const c = cache[edgeCacheKey(p.ref, f.slug)]
+      return !(c && c.repo === repoShas.get(f.slug) && c.live === f.ezbr_sha256)
+    })
+    .map((f) => ({ ref: p.ref, slug: f.slug, live: f.ezbr_sha256 })))
 }
 
 /** 내려받은 서버 함수 코드와 저장소 코드 비교 — 줄 끝(CRLF·공백)만 무시한다. 같으면 null, 다르면 첫 다른 줄 번호. */

@@ -2509,10 +2509,8 @@ namespace TrueBase.Unity
                 },
                 err =>
                 {
-                    // Play Services 12501 = SIGN_IN_CANCELLED (사용자가 직접 취소)
-                    var reason = err == "12501" ? "google_signin_cancelled"
-                               : string.IsNullOrWhiteSpace(err) ? "google_signin_failed"
-                               : err;
+                    // 직접 닫은 경우는 네이티브 쪽이 google_signin_cancelled 로 가려 보낸다(GoogleLoginPlugin.java·GoogleIosOAuth).
+                    var reason = string.IsNullOrWhiteSpace(err) ? "google_signin_failed" : err;
                     tcs.TrySetResult(SupabaseResult<GoogleLoginResult>.Fail(reason));
                 });
             return await tcs.Task;

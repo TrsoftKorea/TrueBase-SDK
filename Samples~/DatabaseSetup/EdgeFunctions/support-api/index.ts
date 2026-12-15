@@ -524,7 +524,10 @@ Deno.serve(async (req) => {
           serverConfig("GOOGLE_WEB_CLIENT_ID"),
           serverConfig("APPLE_SERVICES_ID"),
           // 계정 삭제 화면용 값이 실패해도 고객센터 창 전체(로그인 단추 등)는 뜨게 한다.
-          rpc<{ guest_inactive_days: number | null; withdrawal_delay_days: number | null; web_withdrawal: boolean | null }>(
+          rpc<{
+            guest_inactive_days: number | null; withdrawal_delay_days: number | null; web_withdrawal: boolean | null;
+            chat_retention_days: number | null; mail_retention_days: number | null;
+          }>(
             "ts_support_withdrawal_status", { p_account: null }).catch((e) => {
             console.warn(`[support-api] look withdrawal: ${e instanceof Error ? e.message : String(e)}`);
             return null;
@@ -542,6 +545,9 @@ Deno.serve(async (req) => {
             withdrawal_delay_days: withdrawal?.withdrawal_delay_days ?? null,
             // false 면 웹에서 예약·취소를 받지 않는다(플레이나누 병행 게임) — 화면은 게임 설정에서 지우라고만 안내한다.
             web_withdrawal: withdrawal?.web_withdrawal ?? null,
+            // 계정 삭제 화면의 "보관되는 데이터" 안내 — 채팅은 가장 오래 남는 채널의 일수, 우편은 받을 기한이 지난 뒤의 일수.
+            chat_retention_days: withdrawal?.chat_retention_days ?? null,
+            mail_retention_days: withdrawal?.mail_retention_days ?? null,
           },
         });
       }

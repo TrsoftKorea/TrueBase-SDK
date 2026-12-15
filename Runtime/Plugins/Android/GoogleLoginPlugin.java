@@ -15,6 +15,7 @@ import androidx.credentials.CustomCredential;
 import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.ClearCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
 
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
@@ -23,6 +24,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
 import com.unity3d.player.UnityPlayer;
 
+import java.util.Locale;
 import java.util.concurrent.Executor;
 
 /**
@@ -72,6 +74,12 @@ public final class GoogleLoginPlugin {
 
                         @Override
                         public void onError(GetCredentialException e) {
+                            if (isUserCancel(e)) {
+                                Log.i(TAG, "Cancelled by user: " + e.getMessage());
+                                // C# SupabaseErrorCode.GoogleSignInCancelled 와 같은 글자.
+                                sendError(unityObjectName, "google_signin_cancelled");
+                                return;
+                            }
                             Log.e(TAG, "GetCredentialException", e);
                             sendError(unityObjectName, "credential_error:" + e.getType() + ":" + e.getMessage());
                         }
@@ -80,6 +88,19 @@ public final class GoogleLoginPlugin {
             Log.e(TAG, "Unknown error", e);
             sendError(unityObjectName, "unknown_error:" + e.getMessage());
         }
+    }
+
+    /**
+     * 플레이어가 창을 직접 닫았는지. 취소 예외로 와도 다 취소는 아니다 — 서명 지문(SHA-1)·패키지 이름이 OAuth 클라이언트와
+     * 다르면 계정을 고른 뒤 같은 예외에 "[16] Account reauth failed." 로 온다. 그래서 취소라고 적힌 문구(또는 문구 없음)만
+     * 취소로 보고, 모르는 문구는 오류로 넘겨 로그에 남게 한다.
+     */
+    private static boolean isUserCancel(GetCredentialException e) {
+        if (!(e instanceof GetCredentialCancellationException)) return false;
+        String message = e.getMessage();
+        if (message == null || message.trim().isEmpty()) return true;
+        String lower = message.toLowerCase(Locale.ROOT);
+        return lower.contains("cancel") && !lower.contains("fail");
     }
 
     private static void handleCredential(String unityObjectName, Credential credential) {

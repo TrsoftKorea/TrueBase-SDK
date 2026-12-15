@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { INSTALL_SQL } from '../lib/supabase-cli.mjs'
 import {
   bodyHash, fileFunctions, fileCronNames, fileTableColumns,
-  compareProjects, compareFunctionsToFile, compareCron, compareEdgeLists, firstDiffLine,
+  compareProjects, compareFunctionsToFile, compareCron, compareEdgeLists, edgeCacheKey, edgeDownloads, firstDiffLine,
 } from './compare.mjs'
 
 let failed = 0
@@ -45,7 +45,18 @@ const edge = compareEdgeLists([
   { name: 'A', functions: [{ slug: 'f', ezbr_sha256: '1', verify_jwt: true }, { slug: 'g', ezbr_sha256: '1', verify_jwt: true }] },
   { name: 'B', functions: [{ slug: 'f', ezbr_sha256: '2', verify_jwt: false }] },
 ], ['f', 'g'])
-expect('서버 함수 코드·로그인 검사·빠진 배포가 걸림', has(edge, '코드가') && has(edge, '로그인 검사') && has(edge, 'B 에 배포 안 됨'))
+expect('서버 함수 로그인 검사·빠진 배포가 걸림', has(edge, '로그인 검사') && has(edge, 'B 에 배포 안 됨'))
+expect('요약값만 다른 것은 어긋남이 아님', edge.length === 2)
+const down = edgeDownloads([
+  { ref: 'a', functions: [{ slug: 'f', ezbr_sha256: '1' }, { slug: 'g', ezbr_sha256: '1' }, { slug: 'x', ezbr_sha256: '1' }] },
+  { ref: 'b', functions: [{ slug: 'f', ezbr_sha256: '2' }, { slug: 'g', ezbr_sha256: '9' }] },
+], new Map([['f', 'R'], ['g', 'R']]), {
+  [edgeCacheKey('a', 'f')]: { repo: 'R', live: '1' },
+  [edgeCacheKey('a', 'g')]: { repo: '옛것', live: '1' },
+  [edgeCacheKey('b', 'f')]: { repo: 'R', live: '2' },
+  [edgeCacheKey('b', 'g')]: { repo: 'R', live: '2' },
+}).map((d) => `${d.ref}/${d.slug}`).join(' ')
+expect('저장소나 그 게임의 서버가 바뀐 함수만 내려받음', down === 'a/g b/g')
 const picked = compareEdgeLists([
   { name: 'A', functions: [{ slug: 'f', ezbr_sha256: '1', verify_jwt: true }, { slug: 'g', ezbr_sha256: '1', verify_jwt: true }] },
   { name: 'B', functions: [{ slug: 'f', ezbr_sha256: '2', verify_jwt: false }] },
