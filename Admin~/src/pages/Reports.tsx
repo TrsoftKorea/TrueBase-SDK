@@ -173,7 +173,7 @@ function HandleDialog({ target, onUnauthenticated, rows, onClose, onDone }: {
 
 /**
  * 플레이어 신고. 플레이어별 모음은 신고받은 사람마다 사유별 횟수를 모아 제재할지 가늠하고, 신고 목록은 한 건씩 처리한다.
- * 신고는 처리 상태만 바꿀 뿐 지우지 않는다 — 제재 근거라 탈퇴해도 남는다.
+ * 신고는 처리 상태만 바꿀 뿐 지우지 않는다 — 제재 근거라 계정을 지워도 1년 동안 남는다.
  */
 export default function Reports({ target, onUnauthenticated }: { target: ProjectTarget; onUnauthenticated: () => void }) {
   const [params, setParams] = useSearchParams()

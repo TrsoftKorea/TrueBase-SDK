@@ -6,6 +6,7 @@ import { UNNAMED_PROJECT } from '../lib/unnamedProject'
 import { DATA_FIELD_DESCRIPTION_MAX, LINE_BREAK, REMOTE_FIELD_DESCRIPTION_MAX } from '../lib/fieldDescription'
 import { elementField, elementFits, type CollectionKind } from '../lib/gameItems'
 import { normFieldType } from '../lib/fieldType'
+import { configView } from '../../supabase/functions/admin-api/config-view'
 
 const MOCK_EMAIL = 'mock@local'
 
@@ -132,6 +133,34 @@ let mockServices: Record<string, boolean> = { signin: true }
 let mockAuthSync: { finishedAt: string | null; ok: boolean | null; message: string | null } = {
   finishedAt: addDays(kstToday(), -1) + 'T10:50:00+09:00', ok: true, message: '기본 설정 · Google · 돌아올 주소',
 }
+
+// ── 서비스 연결 값 ── 보이는 값·이메일만 보이는 값·가린 값·형식 오류·없음이 다 나오게 섞는다. 무엇을 가릴지는 서버와 같은 파일이 정한다.
+type MockConfig = { key: string; source: 'console' | 'supabase' | null; value: string; invalid: boolean; updatedAt: string | null; updatedBy: string | null }
+const configSet = (key: string, value: string, day: number, invalid = false): MockConfig =>
+  ({ key, source: 'console', value, invalid, updatedAt: addDays(kstToday(), day) + 'T10:00:00+09:00', updatedBy: 'mock@local' })
+const configEnv = (key: string, value: string): MockConfig => ({ key, source: 'supabase', value, invalid: false, updatedAt: null, updatedBy: null })
+const configNone = (key: string): MockConfig => ({ key, source: null, value: '', invalid: false, updatedAt: null, updatedBy: null })
+const mockAccount = (email: string) => JSON.stringify({ client_email: email, private_key: 'mock-secret', project_id: 'mock' })
+const mockConfig: MockConfig[] = [
+  configSet('APPLE_BUNDLE_ID', 'com.truesoft.mockgame,com.truesoft.mockgame.dev', -3),
+  configEnv('APPLE_SHARED_SECRET', 'mock-secret'),
+  configSet('GOOGLE_PACKAGE_NAME', 'com.truesoft.mockgame', 0),
+  configSet('GOOGLE_SERVICE_ACCOUNT_JSON', mockAccount('play-purchase-verify@mockgame-production-471203.iam.gserviceaccount.com'), -10),
+  configNone('APPLE_TEAM_ID'),
+  configSet('APPLE_KEY_ID', 'mock-secret', -2, true),
+  configNone('APPLE_PRIVATE_KEY'),
+  configSet('APPLE_IAP_ISSUER_ID', '57246542-96fe-1a63-e053-0824d011072a', -4),
+  configSet('APPLE_IAP_KEY_ID', '2X9R4HXF34', -4),
+  configSet('APPLE_IAP_PRIVATE_KEY', 'mock-secret', -4),
+  configEnv('FCM_SERVICE_ACCOUNT_JSON', mockAccount('firebase-adminsdk-x7k2p@mockgame-push.iam.gserviceaccount.com')),
+  configNone('APNS_KEY_ID'),
+  configNone('APNS_PRIVATE_KEY'),
+  configSet('GOOGLE_WEB_CLIENT_ID', '123456789012-a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6.apps.googleusercontent.com', -1),
+  configNone('APPLE_SERVICES_ID'),
+  configSet('GOOGLE_WEB_CLIENT_SECRET', 'mock-secret', -1),
+  configEnv('GOOGLE_IOS_CLIENT_ID', '123456789012-q7w8e9r0t1y2u3i4o5p6a7s8d9f0g1h2.apps.googleusercontent.com,123456789012-z1x2c3v4b5n6m7l8k9j0h1g2f3d4s5a6.apps.googleusercontent.com'),
+  configSet('SUPABASE_MANAGEMENT_TOKEN', 'mock-secret', -1),
+]
 
 // ── 점검·최소 버전 ── 꺼 둔 상태로, 점검 통과 테스트 플레이어 둘(하나는 닉네임 없음)을 보인다.
 type MockGate = {
@@ -1177,33 +1206,20 @@ const HANDLERS: Record<string, Handler> = {
   'activity.stats': (_t, p) => activityStats(Number(p['days'] ?? 30), String(p['signupPlatform'] ?? '')),
   'revenue.stats': (_t, p) => revenueStats(Number(p['days'] ?? 30)),
   'chat.stats': (_t, p) => chatStats(Number(p['days'] ?? 30)),
-  // 서비스 연결 — 몇 개는 등록됨·몇 개는 없음으로 보여 입력·바꾸기 버튼이 둘 다 보이게 한다.
   'settings.getStoreStatus': () => ({
-    rows: [
-      { key: 'APPLE_BUNDLE_ID', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), -3) + 'T10:00:00+09:00', updatedBy: 'mock@local' },
-      { key: 'APPLE_SHARED_SECRET', source: 'supabase', status: 'ok', updatedAt: null, updatedBy: null },
-      { key: 'GOOGLE_PACKAGE_NAME', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), 0) + 'T09:00:00+09:00', updatedBy: 'mock@local' },
-      { key: 'GOOGLE_SERVICE_ACCOUNT_JSON', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), -10) + 'T15:30:00+09:00', updatedBy: 'mock@local' },
-      { key: 'APPLE_TEAM_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APPLE_KEY_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APPLE_PRIVATE_KEY', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APPLE_IAP_ISSUER_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APPLE_IAP_KEY_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APPLE_IAP_PRIVATE_KEY', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'FCM_SERVICE_ACCOUNT_JSON', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APNS_KEY_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'APNS_PRIVATE_KEY', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'GOOGLE_WEB_CLIENT_ID', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), -1) + 'T11:00:00+09:00', updatedBy: 'mock@local' },
-      { key: 'APPLE_SERVICES_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'GOOGLE_WEB_CLIENT_SECRET', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), -1) + 'T11:05:00+09:00', updatedBy: 'mock@local' },
-      { key: 'GOOGLE_IOS_CLIENT_ID', source: null, status: 'missing', updatedAt: null, updatedBy: null },
-      { key: 'SUPABASE_MANAGEMENT_TOKEN', source: 'console', status: 'ok', updatedAt: addDays(kstToday(), -1) + 'T10:50:00+09:00', updatedBy: 'mock@local' },
-    ],
+    rows: mockConfig.map(({ key, source, value, invalid, updatedAt, updatedBy }) => ({
+      key, source, updatedAt, updatedBy,
+      status: source === null ? 'missing' : invalid ? 'invalid' : 'ok',
+      ...configView(key, value, !invalid),
+    })),
     services: mockServices,
     authSync: mockAuthSync,
   }),
   // 값 저장 — Sign in with Apple Private key 를 넣으면 Secret Key 를 못 만든 것처럼 답해 반영 실패 표시를 볼 수 있게 한다.
   'settings.setServerConfig': (_t, p) => {
+    const i = mockConfig.findIndex((c) => c.key === p['key'])
+    const value = String(p['secretValue'] ?? '').trim()
+    if (i >= 0) mockConfig[i] = value ? configSet(mockConfig[i]!.key, value, 0) : configNone(mockConfig[i]!.key)
     if (p['key'] !== 'APPLE_PRIVATE_KEY') return null
     const message = 'Sign in with Apple 키로 Secret Key 를 만들지 못해 그것만 빼고 반영했습니다. Private key 를 확인해 주세요.'
     mockAuthSync = { finishedAt: new Date().toISOString(), ok: false, message }
@@ -1567,9 +1583,11 @@ const HANDLERS: Record<string, Handler> = {
   'coupons.codes': (_t, p) => p['id'] === 'c2' ? [
     { code: 'WELCOME2026', redeemed_at: addDays(kstToday(), -2) + 'T20:15:00+09:00', account_id: 'a9', user_id: '1094471', display_name: '용사김' },
     { code: 'WELCOME2026', redeemed_at: addDays(kstToday(), -4) + 'T09:30:00+09:00', account_id: 'a3', user_id: '1093320', display_name: '마법사' },
+    { code: 'WELCOME2026', redeemed_at: addDays(kstToday(), -5) + 'T18:40:00+09:00', account_id: null, user_id: '', display_name: null },
   ] : [
     { code: 'A1B2-C3D4', redeemed_at: addDays(kstToday(), -2) + 'T20:15:00+09:00', account_id: 'a9', user_id: '1094471', display_name: '용사김' },
-    { code: 'E5F6-G7H8', redeemed_at: addDays(kstToday(), -3) + 'T10:00:00+09:00', account_id: null, user_id: '109876543210987654321', display_name: null },
+    // 계정을 지운 플레이어가 쓴 코드 — 사용 시각만 남는다.
+    { code: 'E5F6-G7H8', redeemed_at: addDays(kstToday(), -3) + 'T10:00:00+09:00', account_id: null, user_id: '', display_name: null },
     { code: 'I9J0-K1L2', redeemed_at: null, account_id: null, user_id: null, display_name: null },
     // 표만 스크롤되는지 보려고 안 쓴 코드를 더 붙인다.
     ...Array.from({ length: 40 }, (_, i) => ({

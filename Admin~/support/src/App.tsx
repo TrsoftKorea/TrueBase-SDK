@@ -7,7 +7,7 @@ import { formatFullTime, formatTime, LANG_NAME, LANGS, pickLang, reasonText, t, 
 import { shrinkImage } from './image'
 import { dayPhrase } from './deleteLocales'
 import { prepareApple, renderGoogleButton, type AppleLogin } from './login'
-import { AccentButton, Banner, CardLink, Field, Spinner, inputCls } from './ui'
+import { AccentButton, Banner, CardLink, Field, Spinner, TermList, inputCls } from './ui'
 
 type View =
   | { kind: 'home' } | { kind: 'new' } | { kind: 'coupon' } | { kind: 'tickets' } | { kind: 'ticket'; id: string }
@@ -745,6 +745,20 @@ function DeleteView({ api, lang, look, signedIn, onLogin, onError, onNotice }: {
       {t(lang, key).split('\n').map((x) => <li key={x}>{x}</li>)}
     </ul>
   )
+  const term = (key: Key, n: number) => t(lang, key, { days: dayPhrase(lang, n), daysDat: dayPhrase(lang, n, true) })
+  const chatDays = look?.chat_retention_days ?? null
+  const mailDays = look?.mail_retention_days ?? null
+  const timed = [
+    { name: t(lang, 'timedInquiry'), desc: t(lang, 'timedInquiryTerm') },
+    { name: t(lang, 'timedChat'), desc: chatDays === null ? t(lang, 'timedChatNoDays') : term('timedChatTerm', chatDays) },
+    {
+      name: t(lang, 'timedMail'),
+      desc: mailDays === null ? t(lang, 'timedMailNoDays') : mailDays === 0 ? t(lang, 'timedMailZero') : term('timedMailTerm', mailDays),
+    },
+    { name: t(lang, 'timedPushLog'), desc: term('timedTerm', 30) },
+    { name: t(lang, 'timedReport'), desc: t(lang, 'timedYearTerm') },
+    { name: t(lang, 'timedConsent'), desc: t(lang, 'timedYearTerm') },
+  ]
   const outlineCls = 'inline-flex items-center justify-center gap-1.5 rounded-lg border bg-white px-4 h-11 text-sm font-medium disabled:opacity-40'
 
   let status: ReactNode
@@ -850,8 +864,10 @@ function DeleteView({ api, lang, look, signedIn, onLogin, onError, onNotice }: {
 
       <Field label={t(lang, 'deleteRemovedTitle')}>{list('deleteRemoved')}</Field>
 
+      <Field label={t(lang, 'deleteTimedTitle')} hint={t(lang, 'deleteTimedNote')}><TermList items={timed} /></Field>
+
       <Field label={t(lang, 'deleteKeptTitle')}
-        hint={<div className="space-y-1"><p>{t(lang, 'deleteKeptNote')}</p><p>{t(lang, 'deleteShortLived')}</p></div>}>
+        hint={<div className="space-y-1"><p>{t(lang, 'deleteKeptNote')}</p><p>{t(lang, 'deleteAnonNote')}</p></div>}>
         {list('deleteKept')}
       </Field>
     </div>

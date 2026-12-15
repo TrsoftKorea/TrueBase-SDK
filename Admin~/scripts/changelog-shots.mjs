@@ -47,6 +47,15 @@ const COVER_CHECK = `
  * 요소는 화면 안 글자로 찾는다 — 클래스가 바뀌어도 덜 깨지게.
  */
 const SHOTS = [
+  {
+    name: '2026-12-15-coupon-deleted', go: '/coupons', setup: `__btn('오픈 기념').click(); await __w(900);`,
+    pick: `__card('삭제된 계정')`,
+  },
+  {
+    name: '2026-12-15-service-values', go: '/settings',
+    setup: `[...document.querySelectorAll('main [aria-pressed]')].find((b) => b.innerText.trim() === '로그인').click(); await __w(600);`,
+    pick: `__card('클라이언트 보안 비밀번호')`,
+  },
   { name: '2026-12-11-buttons', go: '/settings?tab=access&sub=operators', pick: `__card('추가 시각')` },
   {
     name: '2026-12-11-page-size', go: '/purchases',

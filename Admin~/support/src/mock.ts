@@ -72,6 +72,11 @@ export function createMockApi(): SupportApi {
   let scheduledAt: string | null = params.get('scheduled') === '1' ? deadline()
     : params.get('scheduled') === 'past' ? new Date(now - 10 * 60_000).toISOString() : null
   const guestDays = params.get('guestdays')
+  // 저절로 지워지는 기록의 보관 일수 — ?chatdays=·?maildays= 로 바꾼다(none 이면 서버가 못 준 경우).
+  const keepDays = (name: string, fallback: number) => {
+    const v = params.get(name)
+    return v === null ? fallback : v === 'none' ? null : Number(v)
+  }
 
   return {
     get signedIn() { return signedIn },
@@ -84,6 +89,8 @@ export function createMockApi(): SupportApi {
       guest_inactive_days: guestDays == null ? 365 : Number(guestDays),
       withdrawal_delay_days: delayDays,
       web_withdrawal: !webOff,
+      chat_retention_days: keepDays('chatdays', 30),
+      mail_retention_days: keepDays('maildays', 3),
     }),
     login: async () => {
       await wait(null)

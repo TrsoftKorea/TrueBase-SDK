@@ -23,6 +23,10 @@ const bring = (name) => {
 const js = transpile('src/mock/mockAdmin.ts').replace(/from '\.\.\/lib\/([\w-]+)'/g, (_, name) => {
   bring(name)
   return `from './${name}.mjs'`
+}).replace(/from '(\.\.\/\.\.\/supabase\/functions\/admin-api\/([\w-]+))'/g, (_, _rel, name) => {
+  // 서버와 함께 쓰는 판정 파일 — 다른 파일을 불러오지 않는 것만 된다(불러오면 "모듈 없음"으로 멈춘다).
+  fs.writeFileSync(path.join(dir, `${name}.mjs`), transpile(`supabase/functions/admin-api/${name}.ts`))
+  return `from './${name}.mjs'`
 })
 const tmp = path.join(dir, 'mockAdmin.mjs')
 fs.writeFileSync(tmp, js)
@@ -32,6 +36,23 @@ const fail = []
 const ok = (c, m) => { if (!c) fail.push(m) }
 const call = (action, params = {}) => mockAdmin('defencer', action, params)
 const byDay = (r) => Object.fromEntries(r.daily.map((d) => [d.day, d]))
+
+// 서비스 연결 — 비밀값이 응답에 실리지 않는지. 무엇을 보일지는 서버(admin-api)와 같은 config-view.ts 가 정하므로 여기서 걸리면 서버도 샌다.
+const { configView } = await import(pathToFileURL(path.join(dir, 'config-view.mjs')).href)
+const SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+const HIDDEN_KEYS = ['APPLE_SHARED_SECRET', 'GOOGLE_WEB_CLIENT_SECRET', 'SUPABASE_MANAGEMENT_TOKEN', 'APPLE_PRIVATE_KEY', 'APPLE_IAP_PRIVATE_KEY', 'APNS_PRIVATE_KEY', 'NEW_KEY_NOT_LISTED']
+for (const k of HIDDEN_KEYS) ok(configView(k, SECRET, true).value === null && configView(k, SECRET, true).shows === null, `[연결값] 비밀값이 보임 ${k}`)
+for (const k of ['APPLE_BUNDLE_ID', 'APPLE_SERVICES_ID']) ok(configView(k, SECRET, true).value === null, `[연결값] 잘못 넣은 공유 암호가 보임 ${k}`)
+ok(configView('APPLE_KEY_ID', SECRET, false).value === null, '[연결값] 형식이 틀린 값이 보임')
+for (const k of ['GOOGLE_SERVICE_ACCOUNT_JSON', 'FCM_SERVICE_ACCOUNT_JSON']) {
+  const mail = 'a@b.iam.gserviceaccount.com'
+  ok(configView(k, JSON.stringify({ client_email: mail, private_key: SECRET }), true).value === mail, `[연결값] 서비스 계정 이메일이 안 나옴 ${k}`)
+  ok(configView(k, JSON.stringify({ client_email: SECRET, private_key: SECRET }), true).value === null, `[연결값] 이메일이 아닌 값이 보임 ${k}`)
+}
+ok(configView('APPLE_TEAM_ID', 'ABCDE12345', true).value === 'ABCDE12345', '[연결값] 보여야 할 값이 안 나옴')
+const conn = await call('settings.getStoreStatus')
+ok(!JSON.stringify(conn).includes('mock-secret'), '[연결값] 가짜 비밀값이 응답에 실림')
+ok(conn.rows.some((r) => r.shows === 'full' && r.value) && conn.rows.some((r) => r.shows === 'email' && r.value), '[연결값] 보이는 값 표본이 없음')
 
 // 1·2·3 일별 접속과 리텐션
 const a30 = await call('activity.stats', { days: 30 })

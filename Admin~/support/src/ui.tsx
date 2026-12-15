@@ -140,6 +140,22 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   )
 }
 
+/** 이름과 설명이 짝인 목록 카드. 휴대폰에서는 이름 아래에 설명, 넓은 화면에서는 나란히 둔다. */
+export function TermList({ items }: { items: { name: string; desc: string }[] }) {
+  return (
+    <Card>
+      <dl className="divide-y divide-neutral-200 text-sm">
+        {items.map((x) => (
+          <div key={x.name} className="px-4 py-2.5 sm:grid sm:grid-cols-2 sm:gap-4">
+            <dt className="text-neutral-900">{x.name}</dt>
+            <dd className="mt-0.5 text-neutral-600 sm:mt-0">{x.desc}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  )
+}
+
 /** 화면 위 알림 띠 — 오류(red)·안내(amber). */
 export function Banner({ tone, children, onClose, closeLabel }: { tone: 'red' | 'amber'; children: ReactNode; onClose?: () => void; closeLabel?: string }) {
   const cls = tone === 'red' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'

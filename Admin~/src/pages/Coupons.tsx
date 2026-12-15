@@ -48,6 +48,10 @@ type Coupon = {
 
 type CodeRow = { code: string; redeemed_at: string | null; account_id: string | null; user_id: string | null; display_name?: string | null }
 
+// 계정을 지우면 사용 시각만 남고 누가 썼는지는 비워진다.
+const DELETED_ACCOUNT = '삭제된 계정'
+const usedByDeleted = (r: CodeRow) => !!r.redeemed_at && !r.account_id && !r.user_id
+
 const KEYWORD_RE = /^[A-Z0-9_-]+$/
 
 /** 개별은 발급 수 대비 사용률 "12 / 100 (12%)", 공용은 사용 횟수 "312"(최대가 있으면 "87 / 100"). */
@@ -100,7 +104,7 @@ function CodesModal({ target, onUnauthenticated, coupon, onClose }: {
         downloadCsv(
           `쿠폰사용_${coupon.title}_${todayStamp()}.csv`,
           ['사용 시각', '유저 ID', '계정 ID'],
-          all.flatMap((r) => (r.redeemed_at ? [[formatDateTime(r.redeemed_at), r.user_id, r.account_id]] : [])),
+          all.flatMap((r) => (r.redeemed_at ? [[formatDateTime(r.redeemed_at), usedByDeleted(r) ? DELETED_ACCOUNT : r.user_id, r.account_id]] : [])),
         )
         return
       }
@@ -111,7 +115,7 @@ function CodesModal({ target, onUnauthenticated, coupon, onClose }: {
           r.code,
           r.redeemed_at ? '사용됨' : '미사용',
           r.redeemed_at ? formatDateTime(r.redeemed_at) : '',
-          r.user_id,
+          usedByDeleted(r) ? DELETED_ACCOUNT : r.user_id,
           r.account_id,
         ]),
       )
@@ -156,7 +160,7 @@ function CodesModal({ target, onUnauthenticated, coupon, onClose }: {
                   { key: 'state', header: '상태', kind: 'status', cell: (r) => <StatusText tone={r.redeemed_at ? 'muted' : 'ok'}>{r.redeemed_at ? '사용됨' : '미사용'}</StatusText> },
                 ] satisfies Column<CodeRow>[]),
                 { key: 'at', header: '사용 시각', kind: 'datetime', cell: (r) => (r.redeemed_at ? formatDateTime(r.redeemed_at) : null) },
-                { key: 'player', header: '플레이어', kind: 'name', cell: (r) => (r.redeemed_at ? <PlayerLink accountId={r.account_id} name={r.display_name} userId={r.user_id} /> : null) },
+                { key: 'player', header: '플레이어', kind: 'name', cell: (r) => (r.redeemed_at ? <PlayerLink accountId={r.account_id} name={usedByDeleted(r) ? DELETED_ACCOUNT : r.display_name} userId={r.user_id} /> : null) },
               ]}
               rows={shown}
               rowKey={(r, i) => `${r.code}-${i}`}

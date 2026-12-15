@@ -27,6 +27,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from "npm:jose@5";
 import { aiKindOf, needsApproval } from "./ai-actions.ts";
 // 수령 기한 범위는 아래 intInRange 에 숫자로 적는다(AI 인자 목록이 숫자만 읽는다) — mail-rules.ts 와 같은지는 check-ai-actions 가 본다.
+import { configView } from "./config-view.ts";
 import { MAIL_EXPIRES_DAYS_MAX, mailExpiresAt, openForNewApplies } from "./mail-rules.ts";
 import { addFieldParams, isCollectionType, pgToCsharp, SCALAR_TYPES, defaultValueProblem, updateFieldParams, type FieldType } from "./field-rules.ts";
 
@@ -2153,7 +2154,7 @@ async function handleAction(
         return json({ ok: true, data });
       }
 
-      // 스토어·애플 연동 값이 어디에 등록돼 있고 형식이 맞는지만 돌려준다. 값은 절대 내보내지 않는다.
+      // 서비스 연결 값이 어디에 등록돼 있고 형식이 맞는지 돌려준다. 값은 config-view.ts 가 고른 것만 내보낸다.
       // 엣지 함수와 같은 순서로 고른다 — 콘솔에서 넣은 값(Vault)이 먼저, 없으면 Edge Function Secrets.
       case "settings.getStoreStatus": {
         const [{ data: values, error: valuesError }, { data: meta, error: metaError }, { data: services, error: servicesError }] = await Promise.all([
@@ -2178,10 +2179,12 @@ async function handleAction(
           const envValue = (Deno.env.get(key) ?? "").trim();
           const value = consoleValue || envValue;
           const m = consoleValue ? metaByKey.get(key) : undefined;
+          const ok = value !== "" && valid(value);
           return {
             key,
             source: consoleValue ? "console" : envValue ? "supabase" : null,
-            status: value === "" ? "missing" : valid(value) ? "ok" : "invalid",
+            status: value === "" ? "missing" : ok ? "ok" : "invalid",
+            ...configView(key, value, ok),
             updatedAt: m?.updated_at ?? null,
             updatedBy: m?.updated_by || null,
           };

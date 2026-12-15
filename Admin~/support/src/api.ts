@@ -29,6 +29,10 @@ export type Look = {
   withdrawal_delay_days?: number | null
   // false 면 이 프로젝트는 웹에서 계정 삭제를 받지 않는다(게임 설정에서만). 옛 서버는 안 보낸다 — 받는 것으로 본다.
   web_withdrawal?: boolean | null
+  // 저절로 지워지는 기록의 보관 일수 — 채팅은 가장 오래 남는 채널, 우편은 받을 기한이 지난 뒤부터(0 이면 기한이 지나면 바로).
+  // null 이거나 옛 서버라 없으면 화면은 숫자 없이 "정해진 기간"이라고 쓴다.
+  chat_retention_days?: number | null
+  mail_retention_days?: number | null
 }
 export type Withdrawal = { scheduled_at: string | null }
 export type LegalKind = 'privacy' | 'terms'

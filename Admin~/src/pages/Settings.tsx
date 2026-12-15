@@ -40,6 +40,9 @@ export type StoreKeyStatus = {
   status: 'ok' | 'missing' | 'invalid'
   updatedAt: string | null
   updatedBy: string | null
+  /** 화면에 보이는 값인지 — full 값 그대로, email 서비스 계정 이메일만, null 가림. 무엇을 보일지는 admin-api config-view.ts 가 정한다. */
+  shows?: 'full' | 'email' | null
+  value?: string | null
 }
 
 // 화면에는 이 값이 없으면 무엇이 안 되는지만 적는다. 키 목록은 admin-api SERVER_CONFIG_VALID ·
@@ -471,6 +474,9 @@ function StoreStatusCard({
 
   const byKey = new Map((rows ?? []).map((r) => [r.key, r]))
   const editingDef = STORE_KEYS.find((k) => k.key === editing?.key)
+  const editingRow = editing ? byKey.get(editing.key) : undefined
+  // 이미 콘솔에 저장된 값 그대로면 저장할 것이 없다. 콘솔 밖에서 넣은 값은 같은 값이라도 콘솔 값으로 옮길 수 있게 둔다.
+  const unchanged = editingRow?.source === 'console' && editingRow.shows === 'full' && editingRow.value === value.trim()
 
   // 아직 한 번도 켜고 끈 적 없는 서비스는 값이 하나라도 있으면 쓰는 것으로 본다 — 이미 운영 중인 게임이 접혀 보이지 않게.
   const isEnabled = (g: StoreGroup) =>
@@ -489,7 +495,8 @@ function StoreStatusCard({
   }
 
   const open = (key: string, clear: boolean) => {
-    setValue('')
+    const row = byKey.get(key)
+    setValue(!clear && row?.shows === 'full' ? row.value ?? '' : '')
     setSavedKey('')
     setSaveError('')
     setEditing({ key, clear })
@@ -566,6 +573,14 @@ function StoreStatusCard({
                         <div className="text-xs text-neutral-500">{k.about}</div>
                       </td>
                       <td className="py-2 pr-4 text-xs text-neutral-400">
+                        {/* 대조하려고 보는 값이라 자르지 않고 줄을 바꿔 다 보인다. 쉼표로 여럿이면 하나씩 한 줄. */}
+                        {row?.value && (
+                          <div className="mb-2 space-y-1.5">
+                            {row.value.split(',').map((v, n) => (
+                              <code key={n} className="block break-all text-neutral-900">{v.trim()}</code>
+                            ))}
+                          </div>
+                        )}
                         {row?.source === 'console' && row.updatedAt && (
                           <>
                             <div className="whitespace-nowrap">수정 {formatDateTime(row.updatedAt)}</div>
@@ -629,13 +644,13 @@ function StoreStatusCard({
       />
       {editing && !editing.clear && editingDef && (
         <EditDialog
-          title={`${keyTitle(editingDef)} ${byKey.get(editing.key)?.status === 'missing' ? '입력' : '바꾸기'}`}
+          title={`${keyTitle(editingDef)} ${editingRow?.status === 'missing' ? '입력' : '바꾸기'}`}
           busy={saving}
           onClose={() => setEditing(null)}
           error={saveError || undefined}
           footer={<>
             <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>취소</Button>
-            <Button variant="primary" onClick={() => void save()} disabled={saving || value.trim() === ''}>
+            <Button variant="primary" onClick={() => void save()} disabled={saving || value.trim() === '' || unchanged}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               저장
             </Button>
@@ -664,7 +679,11 @@ function StoreStatusCard({
               )}
             <p className="text-xs text-neutral-500">{editingDef.hint}</p>
           </div>
-          <p className="text-sm text-neutral-600">저장하면 1분 안에 적용됩니다. 저장한 값은 다시 볼 수 없습니다.</p>
+          <p className="text-sm text-neutral-600">
+            저장하면 1분 안에 적용됩니다.
+            {editingRow?.shows === 'email' && ' 저장한 뒤에는 이메일만 볼 수 있습니다.'}
+            {!editingRow?.shows && ' 저장한 값은 다시 볼 수 없습니다.'}
+          </p>
         </EditDialog>
       )}
     </WhiteCard>
