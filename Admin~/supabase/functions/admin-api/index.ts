@@ -315,6 +315,16 @@ async function withDisplayNames<T extends { account_id?: unknown }>(
   return rows.map((r) => ({ ...r, display_name: names.get(r.account_id as string) || null }));
 }
 
+/** 변경 로그의 출처가 데이터 복사(copy:<계정 ID>)면 그 계정의 닉네임을 source_name 으로 붙인다. 그 밖의 출처와 닉네임 없는 계정은 null. */
+async function withSourceNames<T extends { source?: unknown }>(
+  db: SupabaseClient,
+  rows: T[],
+): Promise<Array<T & { source_name: string | null }>> {
+  const copied = rows.map((r) => /^copy:([0-9a-f-]{36})$/.exec(String(r.source ?? ""))?.[1] ?? null);
+  const named = await withDisplayNames(db, copied.map((account_id) => ({ account_id })));
+  return rows.map((r, i) => ({ ...r, source_name: named[i]!.display_name }));
+}
+
 const NAME_SEARCH_LIMIT = 100;
 
 /** 계정 ID 앞부분(16진수 4자 이상)이면 그 범위. uuid 칸은 글자 검색이 안 되어 범위로 찾는다. */
@@ -1513,7 +1523,7 @@ async function handleAction(
           p_limit: params["limit"] == null ? 20 : intInRange(params, "limit", "개수", 1, 100),
         });
         if (error) throw new Error(error.message);
-        return json({ ok: true, data: data ?? [] });
+        return json({ ok: true, data: await withSourceNames(db, (data ?? []) as Array<{ source?: unknown }>) });
       }
 
       case "dataManagement.searchPlayers": {
@@ -1839,7 +1849,7 @@ async function handleAction(
             total = Number((again.data as { total: number }[] | null)?.[0]?.total ?? 0);
           }
           const plain = rows.map(({ total: _t, ...r }) => r);
-          return json({ ok: true, data: { rows: await withDisplayNames(db, plain), total, pageSize, nameSearchTruncated: truncated } });
+          return json({ ok: true, data: { rows: await withSourceNames(db, await withDisplayNames(db, plain)), total, pageSize, nameSearchTruncated: truncated } });
         }
 
         let query = db
@@ -1864,7 +1874,7 @@ async function handleAction(
 
         const { data, error, count } = await query;
         if (error) throw new Error(error.message);
-        return json({ ok: true, data: { rows: await withDisplayNames(db, data ?? []), total: count ?? 0, pageSize, nameSearchTruncated: byAccount.truncated } });
+        return json({ ok: true, data: { rows: await withSourceNames(db, await withDisplayNames(db, data ?? [])), total: count ?? 0, pageSize, nameSearchTruncated: byAccount.truncated } });
       }
 
       case "dashboard.stats": {
@@ -2466,6 +2476,8 @@ async function handleAction(
           p_hide_from_stats: params["hideFromStats"] === true,
           p_config_preview: params["configPreview"] === true,
           p_test_recipient: params["testRecipient"] === true,
+          // 나중에 생긴 권한 — 안 보내는 옛 화면이 저장해도 지금 값을 두게 null 로 넘긴다.
+          p_data_copy: typeof params["dataCopy"] === "boolean" ? params["dataCopy"] : null,
           p_by: email,
         });
         if (error) throw new Error(error.message);

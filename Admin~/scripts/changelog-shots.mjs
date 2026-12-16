@@ -14,7 +14,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(HERE, '..', 'public', 'changelog-images')
 const BASE = 'http://localhost:4174'
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-const PORT = 9333
 const MAX_BYTES = 200 * 1024
 
 // 페이지 안에서 쓰는 도우미 — 글자로 단추·카드를 찾는다.
@@ -47,6 +46,11 @@ const COVER_CHECK = `
  * 요소는 화면 안 글자로 찾는다 — 클래스가 바뀌어도 덜 깨지게.
  */
 const SHOTS = [
+  {
+    name: '2026-12-16-data-copy', go: '/settings?tab=access&sub=operators', setup: `__btn('수정').click(); await __w(600);`,
+    pick: `__card('게임에서 다른 플레이어의 데이터를')`,
+  },
+  { name: '2026-12-16-data-copy-log', go: '/data-logs', pick: `__card('바뀌기 전 값')` },
   {
     name: '2026-12-15-coupon-deleted', go: '/coupons', setup: `__btn('오픈 기념').click(); await __w(900);`,
     pick: `__card('삭제된 계정')`,
@@ -169,16 +173,30 @@ const shots = only ? SHOTS.filter((s) => s.name.startsWith(only)) : SHOTS
 if (!shots.length) { console.error(`그런 그림이 없습니다: ${only}`); process.exit(1) }
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'changelog-shots-'))
-const edge = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' })
+const edge = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' })
+
+// 포트를 고정하면 앞 실행에서 남은 Edge 에 붙어 실패한다(2026-12-16) — 빈 포트를 받고, 이번 프로필에 적힌 번호로만 붙는다.
+const edgePort = () => fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim()
+// 띄운 프로세스만 끄면 Edge 본체가 남는다 — 브라우저에 직접 끄라고 한다.
+async function closeEdge() {
+  try {
+    const v = await (await fetch(`http://127.0.0.1:${edgePort()}/json/version`)).json()
+    const b = new WebSocket(v.webSocketDebuggerUrl)
+    await new Promise((r, j) => { b.onopen = r; b.onerror = j })
+    b.send(JSON.stringify({ id: 1, method: 'Browser.close' }))
+    await new Promise((r) => { b.onclose = r; setTimeout(r, 5000) })
+  } catch { /* 뜨지 않았거나 이미 꺼졌다 */ }
+  edge.kill()
+}
 
 let failed = 0
 try {
   let version = null
   for (let i = 0; i < 50 && !version; i++) {
-    try { version = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json() } catch { await new Promise((r) => setTimeout(r, 200)) }
+    try { version = await (await fetch(`http://127.0.0.1:${edgePort()}/json/version`)).json() } catch { await new Promise((r) => setTimeout(r, 200)) }
   }
   if (!version) throw new Error('Edge 원격 조종에 붙지 못했습니다.')
-  const target = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json()
+  const target = await (await fetch(`http://127.0.0.1:${edgePort()}/json/new?about:blank`, { method: 'PUT' })).json()
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j })
   let seq = 0
@@ -240,8 +258,12 @@ try {
   }
   ws.close()
 } finally {
-  edge.kill()
-  setTimeout(() => fs.rmSync(profile, { recursive: true, force: true }), 1500)
+  await closeEdge()
+  // Edge 가 파일을 늦게 놓으면 한 번에 안 지워진다 — 되풀이하고, 그래도 남으면 알리기만 한다(그림은 이미 찍혔다).
+  setTimeout(() => {
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) }
+    catch { console.warn(`임시 폴더가 남았습니다: ${profile}`) }
+  }, 1500)
 }
 console.log(`${shots.length - failed}/${shots.length} 장 찍음`)
 if (failed) process.exitCode = 1

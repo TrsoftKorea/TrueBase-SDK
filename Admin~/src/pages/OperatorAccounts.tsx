@@ -20,13 +20,14 @@ export type OperatorAccount = {
   hide_from_stats: boolean
   config_preview: boolean
   test_recipient: boolean
+  data_copy: boolean
   account_id: string | null
   display_name: string | null
   created_at: string
   created_by: string | null
   updated_at: string
 }
-type Flag = 'maintenance_bypass' | 'version_bypass' | 'hide_from_stats' | 'config_preview' | 'test_recipient'
+type Flag = 'maintenance_bypass' | 'version_bypass' | 'hide_from_stats' | 'config_preview' | 'test_recipient' | 'data_copy'
 type Report = (e: unknown, fallback: string) => void
 
 /** 권한 — 이름과, 켜면 그 계정에 무엇이 달라지는지. */
@@ -36,6 +37,7 @@ export const OPERATOR_FLAGS: readonly (readonly [Flag, string, string])[] = [
   ['hide_from_stats', '순위·통계 제외', '리더보드 순위와 플레이어 수·접속자 통계에서 빠집니다.'],
   ['config_preview', '원격 설정 미리 받기', '원격 설정의 테스트 플레이어 값을 받습니다.'],
   ['test_recipient', '시험 우편 받기', '우편 발송의 시험 발송 대상이 됩니다.'],
+  ['data_copy', '데이터 복사', '게임에서 다른 플레이어의 데이터를 자기 계정에 덮어쓸 수 있습니다.'],
 ]
 
 const REASON_TEXT: Record<string, string> = {
@@ -51,6 +53,7 @@ type Draft = { editing: boolean; user_id: string; note: string } & Record<Flag, 
 const EMPTY: Draft = {
   editing: false, user_id: '', note: '',
   maintenance_bypass: false, version_bypass: false, hide_from_stats: false, config_preview: false, test_recipient: false,
+  data_copy: false,
 }
 
 /** 설정 › 접속 탭의 테스트 플레이어 카드. */
@@ -88,7 +91,7 @@ export default function OperatorAccountsCard({ target, report }: { target: Proje
     setDraft(r ? {
       editing: true, user_id: r.user_id, note: r.note,
       maintenance_bypass: r.maintenance_bypass, version_bypass: r.version_bypass, hide_from_stats: r.hide_from_stats,
-      config_preview: r.config_preview, test_recipient: r.test_recipient,
+      config_preview: r.config_preview, test_recipient: r.test_recipient, data_copy: r.data_copy,
     } : EMPTY)
   }
 
@@ -105,6 +108,7 @@ export default function OperatorAccountsCard({ target, report }: { target: Proje
         userId: draft.user_id.trim(), note: draft.note.trim(),
         maintenanceBypass: draft.maintenance_bypass, versionBypass: draft.version_bypass,
         hideFromStats: draft.hide_from_stats, configPreview: draft.config_preview, testRecipient: draft.test_recipient,
+        dataCopy: draft.data_copy,
       })
       setDraft(null)
       void load()
@@ -149,7 +153,7 @@ export default function OperatorAccountsCard({ target, report }: { target: Proje
           // 계정이 사라졌으면 비운다 — 옆 유저 ID 칸과 같은 글자가 두 번 보인다.
           { key: 'player', header: '플레이어', kind: 'name', cell: (r) => (r.account_id ? <PlayerLink accountId={r.account_id} name={r.display_name} userId={r.user_id} /> : null) },
           { key: 'user_id', header: '유저 ID', kind: 'mono', cell: (r) => r.user_id },
-          // 권한은 켠 것만 나열한다 — 칸 다섯 개로 펼치면 표가 옆으로 넘친다.
+          // 권한은 켠 것만 나열한다 — 권한마다 칸을 두면 표가 옆으로 넘친다.
           { key: 'flags', header: '권한', kind: 'text', full: (r) => flagLabels(r).join('\n'), cell: (r) => { const l = flagLabels(r); return l.length ? <Tags items={l} /> : null } },
           { key: 'note', header: '메모', kind: 'name', cell: (r) => r.note || null },
           {

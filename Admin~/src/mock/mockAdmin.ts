@@ -187,18 +187,20 @@ const appGateView = () => ({
 // ── 테스트 플레이어 ── QA 폰 하나(권한 대부분), 계정이 사라진 유저 ID 하나(점검 통과만). 점검 통과 2명, 시험 우편 1명.
 type MockOperatorAccount = {
   user_id: string; note: string; account_id: string | null; display_name: string | null
-  maintenance_bypass: boolean; version_bypass: boolean; hide_from_stats: boolean; config_preview: boolean; test_recipient: boolean
+  maintenance_bypass: boolean; version_bypass: boolean; hide_from_stats: boolean; config_preview: boolean; test_recipient: boolean; data_copy: boolean
   created_at: string; created_by: string | null; updated_at: string
 }
+// 데이터 복사 권한이 있는 a9 가 a8 의 데이터를 덮어쓴 기록 — 데이터 로그와 플레이어 상세의 변경 이력이 같은 줄을 보인다.
+const COPY_LOG = { diff: { level: 3, gold: 120 }, source: 'copy:a8', source_name: '마법사이', created_at: addDays(kstToday(), -2) + 'T16:30:00+09:00' }
 let operatorAccounts: MockOperatorAccount[] = [
   {
     user_id: '1094471', note: 'QA 폰', account_id: 'a9', display_name: '용사김',
-    maintenance_bypass: true, version_bypass: true, hide_from_stats: true, config_preview: true, test_recipient: true,
+    maintenance_bypass: true, version_bypass: true, hide_from_stats: true, config_preview: true, test_recipient: true, data_copy: true,
     created_at: addDays(kstToday(), -3) + 'T14:00:00+09:00', created_by: MOCK_EMAIL, updated_at: addDays(kstToday(), -3) + 'T14:00:00+09:00',
   },
   {
     user_id: '109876543210987654321', note: '', account_id: null, display_name: null,
-    maintenance_bypass: true, version_bypass: false, hide_from_stats: false, config_preview: false, test_recipient: false,
+    maintenance_bypass: true, version_bypass: false, hide_from_stats: false, config_preview: false, test_recipient: false, data_copy: false,
     created_at: addDays(kstToday(), -1) + 'T09:30:00+09:00', created_by: MOCK_EMAIL, updated_at: addDays(kstToday(), -1) + 'T09:30:00+09:00',
   },
 ]
@@ -1303,6 +1305,7 @@ const HANDLERS: Record<string, Handler> = {
       { id: 12, account_id: 'a9', diff: { level: 11, gold: 4800 }, source: 'client', created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
       { id: 11, account_id: 'a8', diff: { inventory: { gem: 40 } }, source: 'admin', created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
       { id: 10, account_id: 'a9', diff: { gold: 900 }, source: 'client', created_at: addDays(kstToday(), -1) + 'T11:05:00+09:00' },
+      { id: 9, account_id: 'a9', diff: COPY_LOG.diff, source: COPY_LOG.source, source_name: COPY_LOG.source_name, created_at: COPY_LOG.created_at },
     ].map((r) => ({ ...r, display_name: playerNameOf(r.account_id) }))
       .filter((r) => !p['accountId'] || r.account_id === p['accountId'])
       .filter((r) => !search || r.account_id.startsWith(search) || (r.display_name ?? '').includes(search))
@@ -1756,10 +1759,11 @@ const HANDLERS: Record<string, Handler> = {
   // 로그는 바뀌기 전 값만 남는다 — 칸 이름은 플레이어 데이터 칸 목록과 같다.
   'userData.logs': (_t, p) => [
     ...(resetAccounts.has(String(p['accountId']))
-      ? [{ id: 3, diff: SAVE_VALUES, source: 'admin:' + MOCK_EMAIL, created_at: new Date().toISOString() }]
+      ? [{ id: 4, diff: SAVE_VALUES, source: 'admin:' + MOCK_EMAIL, created_at: new Date().toISOString() }]
       : []),
-    { id: 2, diff: { level: 11, gold: 4800 }, source: 'client', created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
-    { id: 1, diff: { inventory: { gem: 40 } }, source: 'admin', created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
+    { id: 3, diff: { level: 11, gold: 4800 }, source: 'client', created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
+    { id: 2, diff: { inventory: { gem: 40 } }, source: 'admin', created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
+    ...(p['accountId'] === 'a9' ? [{ id: 1, ...COPY_LOG }] : []),
   ],
   'userData.getRestorePreview': () => [
     { column: 'level', data_type: 'integer', current: 12, restored: 11 },
@@ -1946,12 +1950,14 @@ const HANDLERS: Record<string, Handler> = {
     // 가짜 플레이어는 유저 ID 가 10 으로 시작한다.
     if (!/^10\d+$/.test(id)) throw new Error('operator_user_not_found')
     const now = new Date().toISOString()
+    const old = operatorAccounts.find((o) => o.user_id === id)
     const flags = {
       maintenance_bypass: p['maintenanceBypass'] === true, version_bypass: p['versionBypass'] === true,
       hide_from_stats: p['hideFromStats'] === true, config_preview: p['configPreview'] === true, test_recipient: p['testRecipient'] === true,
+      // 안 보내면 지금 값을 둔다(admin-api 와 같다).
+      data_copy: typeof p['dataCopy'] === 'boolean' ? p['dataCopy'] : old?.data_copy ?? false,
     }
     const note = String(p['note'] ?? '').slice(0, 100)
-    const old = operatorAccounts.find((o) => o.user_id === id)
     operatorAccounts = old
       ? operatorAccounts.map((o) => (o === old ? { ...o, ...flags, note, updated_at: now } : o))
       : [...operatorAccounts, { user_id: id, note, account_id: null, display_name: null, ...flags, created_at: now, created_by: MOCK_EMAIL, updated_at: now }]

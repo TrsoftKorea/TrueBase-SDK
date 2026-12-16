@@ -19,7 +19,7 @@ export const PARAM_LABELS: Record<string, string> = {
   objectName: '이름', params: '세부', itemKey: '항목 키', itemValue: '항목 값', enabled: '켜짐',
   requiresAuth: '로그인 필요', color: '색', icon: '아이콘', secretValue: '값', newPassword: '새 비밀번호',
   userId: '유저 ID', note: '메모', maintenanceBypass: '점검 통과', versionBypass: '버전 통과',
-  hideFromStats: '순위·통계 제외', configPreview: '원격 설정 미리 받기', testRecipient: '시험 우편 받기', valueJson: '값',
+  hideFromStats: '순위·통계 제외', configPreview: '원격 설정 미리 받기', testRecipient: '시험 우편 받기', dataCopy: '데이터 복사', valueJson: '값',
   expectedUpdatedAt: '불러온 시각', maintenanceEnabled: '점검', maintenanceLocalized: '언어별 점검 안내',
   hubToken: '로그인 표', idToken: '로그인 표', client: '앱',
   name: '이름', type: '타입', defaultValue: '기본값', description: '설명', fieldType: '리스트·딕셔너리 타입', colname: '필드',

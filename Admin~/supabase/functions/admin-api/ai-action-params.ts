@@ -619,7 +619,8 @@ export const AI_ACTION_PARAMS: Record<string, { params: Record<string, string>; 
       "versionBypass": "any",
       "hideFromStats": "any",
       "configPreview": "any",
-      "testRecipient": "any"
+      "testRecipient": "any",
+      "dataCopy": "any"
     }
   },
   "operators.delete": {

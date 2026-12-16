@@ -16,8 +16,9 @@ import { Button } from '../components/ui/Button'
 import { FilterBar, FilterField, RefreshButton, SearchActions } from '../components/ui/FilterBar'
 import { AccountIdCell, PlayerFilterChip, PlayerLink, playerLabel, useFilterPlayer, useOnChange } from '../components/ui/PlayerLink'
 import { RestoreSaveModal } from './players/RestoreSaveModal'
+import { LogSource } from './players/LogSource'
 
-type LogRow = { id: number; account_id: string; display_name: string | null; diff: Record<string, unknown>; source: string | null; created_at: string }
+type LogRow = { id: number; account_id: string; display_name: string | null; diff: Record<string, unknown>; source: string | null; source_name?: string | null; created_at: string }
 type LogData = { rows: LogRow[]; total: number; pageSize: number; nameSearchTruncated?: boolean }
 // 바뀐 필드는 한 번에 이만큼까지 — 서버(admin-api dataLogs.list 의 DATA_LOG_FIELDS_MAX)도 같은 수에서 거절한다.
 const FIELDS_MAX = 20
@@ -191,7 +192,7 @@ export default function DataLogs({
           { key: 'at', header: '시각', kind: 'datetime', sortValue: (r) => r.created_at, cell: (r) => formatDateTime(r.created_at) },
           { key: 'player', header: '플레이어', kind: 'name', cell: (r) => <PlayerLink accountId={r.account_id} name={r.display_name} /> },
           { key: 'account', header: '계정 ID', kind: 'name', cell: (r) => <AccountIdCell accountId={r.account_id} /> },
-          { key: 'source', header: '출처', kind: 'name', cell: (r) => r.source },
+          { key: 'source', header: '출처', kind: 'name', cell: (r) => r.source && <LogSource source={r.source} name={r.source_name} /> },
           { key: 'diff', header: '바뀌기 전 값', kind: 'text', full: (r) => diffSummary(r.diff), cell: (r) => { const p = diffItems(r.diff); return p.length ? <Pairs items={p} /> : null } },
           { key: 'actions', header: '', kind: 'actions', cell: (r) => <Button variant="outline" size="sm" onClick={() => setRestoreRow(r)}>되돌리기</Button> },
         ]}

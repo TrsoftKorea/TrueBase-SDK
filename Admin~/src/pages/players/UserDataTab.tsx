@@ -18,9 +18,10 @@ import { EditDialog } from '../../components/ui/EditDialog'
 import { Spaced } from '../../components/ui/Spaced'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { RestoreSaveModal } from './RestoreSaveModal'
+import { LogSource } from './LogSource'
 import { RefreshButton } from '../../components/ui/FilterBar'
 
-type LogRow = { id: number; diff: Record<string, unknown>; source: string | null; created_at: string }
+type LogRow = { id: number; diff: Record<string, unknown>; source: string | null; source_name?: string | null; created_at: string }
 
 
 function formatValue(v: unknown, dataType: string): string {
@@ -360,7 +361,7 @@ export default function UserDataTab({
         description="바뀌기 전 값을 최근 순으로 봅니다."
         columns={[
           { key: 'at', header: '시각', kind: 'datetime', cell: (l) => formatDateTime(l.created_at) },
-          { key: 'source', header: '출처', kind: 'name', cell: (l) => l.source },
+          { key: 'source', header: '출처', kind: 'name', cell: (l) => l.source && <LogSource source={l.source} name={l.source_name} /> },
           {
             key: 'diff', header: '바뀌기 전 값', kind: 'text',
             cell: (l) => diffPairs(l.diff).length ? <Pairs items={diffPairs(l.diff)} /> : null,
