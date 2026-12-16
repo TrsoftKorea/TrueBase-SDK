@@ -88,6 +88,8 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     // (JsonUtility.FromJson 이 try 밖에 있다) 제한 없이 기다리면 토큰 갱신·토큰 로그인·롤백이 영영 끝나지 않는다.
     // 게스트·소셜 로그인 호출 자체에는 걸지 않는다 — 시간 초과로 실패시킨 뒤 나누가 늦게 성공하면 나누 세션만 남아 Supabase 와 어긋난다.
     private const int    NanooCallbackTimeoutMs      = 15000;
+    // 탈퇴 신청 중인 계정이다. 응답의 WithdrawalKey 로 조회·취소한다.
+    private const string NanooWithdrawalPendingCode  = "30007";
     // 토큰이 만료됐다(나누 30002 ExpiredTokenException).
     private const string NanooTokenExpiredCode       = "30002";
     // 연동하려는 소셜이 이미 다른 나누 계정에 연동돼 있다(원래 게임 문구 "해당 계정은 이미 연동된 계정입니다").
@@ -133,6 +135,9 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
 
     /// <summary>PlayNANOO 탈퇴 신청. 완료 후 callback(status)을 호출해야 합니다.</summary>
     protected abstract void NanooWithDrawal(int holdDays, Func<string, Task> callback);
+
+    /// <summary>PlayNANOO 탈퇴 신청 조회. 성공 응답의 WithdrawalDate 가 삭제 예정 시각입니다. 완료 후 callback(status, values)을 호출해야 합니다.</summary>
+    protected abstract void NanooWithDrawalSearch(string key, Func<string, Dictionary<string, object>, Task> callback);
 
     /// <summary>PlayNANOO 탈퇴 취소. 완료 후 callback(status)을 호출해야 합니다.</summary>
     protected abstract void NanooWithDrawalRestore(string key, Func<string, Task> callback);
@@ -359,14 +364,23 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         if (nanoo.Ok)
         {
             await RollbackNanooLoginAsync(previous);
+            // 나누는 이미 취소됐거나 탈퇴가 끝났고 Supabase 예약만 남은 계정도 취소할 수 있다.
+            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
             return sdkResult;
         }
 
-        // 탈퇴 예약 게이트로 막힌 경우(WithdrawalGateBlocked) 그 사유·취소 토큰을 그대로 전달한다. OnWithdrawalPending은 이미 발행됨.
-        // 예약 확인을 못 끝내 멈춘 경우(WithdrawalStatusUnconfirmed)도 덮지 않는다 — 나누 실패로 바꾸면 게임이 재시도 안내를 못 한다.
+        if (nanoo.ErrorCode == NanooWithdrawalPendingCode)
+            return await StopForNanooWithdrawalAsync(sdkResult, "playnanoo_guest_signin_failed");
+
+        // 나누가 다른 이유로 실패했어도 Supabase 가 탈퇴 예약으로 막은 사유는 덮지 않는다 — 나누 실패로 바꾸면 게임이 안내를 못 한다.
         if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked
             || sdkResult.Reason == SupabaseReason.WithdrawalStatusUnconfirmed)
+        {
+            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
             return sdkResult;
+        }
 
         // PlayNANOO 실패 → 병렬로 이미 생성된 Supabase 세션이 있으면 정리
         if (sdkResult.IsSuccess)
@@ -402,30 +416,95 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         if (nanoo.Ok)
         {
             await RollbackNanooLoginAsync(previous);
+            // 나누는 이미 취소됐거나 탈퇴가 끝났고 Supabase 예약만 남은 계정도 취소할 수 있다.
+            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
             return sdkResult;
         }
 
-        // 30007: 탈퇴 신청 중 — Supabase도 게이트로 막혔으면 그 사유(WithdrawalGateBlocked)·취소 토큰을 그대로 전달한다.
-        // 취소 토큰은 이미 병렬로 발급됐고 세션은 게이트가 정리한다. OnWithdrawalPending은 이미 발행됨.
-        if (nanoo.ErrorCode == "30007")
-        {
-            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked
-                || sdkResult.Reason == SupabaseReason.WithdrawalStatusUnconfirmed)
-                return sdkResult;
-            if (sdkResult.IsSuccess)
-                await Supabase.SignOutFullyAsync();
-            return SupabaseResult.Fail(failReason);
-        }
+        if (nanoo.ErrorCode == NanooWithdrawalPendingCode)
+            return await StopForNanooWithdrawalAsync(sdkResult, failReason);
 
         // 그 외 실패(탈퇴 완료 후 계정 삭제 등): Supabase 재가입(이미 병렬 실행) → PlayNANOO 재로그인
         if (!sdkResult.IsSuccess)
+        {
+            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
             return sdkResult;
+        }
         if (!await RetryNanooSignInAfterRecreateAsync(token, accountType, loginType))
         {
+            if (!string.IsNullOrEmpty(_pendingWithdrawalKey))
+                return await StopForNanooWithdrawalAsync(sdkResult, failReason);
             await Supabase.SignOutFullyAsync();
             return SupabaseResult.Fail(failReason);
         }
         return sdkResult;
+    }
+
+    /// <summary>
+    /// 나누가 탈퇴 신청 중(30007)으로 거절한 로그인을 끝냅니다. Supabase 에도 예약이 있으면 게이트가 이미 막고 취소 토큰을 발급했으므로
+    /// 그 결과를 그대로 전달하고, Supabase 에는 예약이 없으면(SDK 를 넣기 전 게임에서 신청한 계정 등) 나누와 같은 시각으로 예약한 뒤 같은 사유로 막습니다.
+    /// 그 뒤의 취소는 양쪽 예약 계정과 같은 길이라 나누와 Supabase 가 함께 풀립니다.
+    /// </summary>
+    private async Task<SupabaseResult> StopForNanooWithdrawalAsync(SupabaseResult sdkResult, string failReason)
+    {
+        if (!sdkResult.IsSuccess)
+        {
+            if (sdkResult.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
+            return sdkResult;
+        }
+
+        var key = _pendingWithdrawalKey;
+        if (string.IsNullOrEmpty(key))
+        {
+            await Supabase.SignOutFullyAsync();
+            return SupabaseResult.Fail(failReason);
+        }
+
+        // 나누 조회를 기다리는 사이 다른 계정으로 바뀌면 그 계정이 삭제 예약되므로, 지금 막힌 계정을 잡아 넘긴다.
+        var accountId = Supabase.UserId;
+        var scheduledAt = await SearchNanooWithdrawalDateAsync(key);
+        var scheduled = await SupabaseBridge.ScheduleNanooWithdrawalAsync(accountId, scheduledAt);
+        if (scheduled != null)
+        {
+            if (scheduled.Reason == SupabaseReason.WithdrawalGateBlocked)
+                TrueBaseNanoo.RaiseWithdrawalPending();
+            return scheduled;
+        }
+
+        await Supabase.SignOutFullyAsync();
+        Debug.Log($"[PlayNanooRuntime] PlayNANOO 에만 탈퇴 신청이 있는 계정이라 로그인을 멈춥니다. 삭제 예정: {(scheduledAt.HasValue ? scheduledAt.Value.ToString("o") : "알 수 없음")}");
+        var stopped = SupabaseBridge.StopSignInForNanooWithdrawal(scheduledAt, () => RestoreNanooWithdrawalAsync(key));
+        TrueBaseNanoo.RaiseWithdrawalPending();
+        return stopped;
+    }
+
+    /// <summary>나누의 삭제 예정 시각. 안내와 Supabase 삭제 예약에 쓴다. 조회에 실패하면 null — 예약은 운영 콘솔의 유예 기간으로 한다.</summary>
+    private async Task<DateTimeOffset?> SearchNanooWithdrawalDateAsync(string key)
+    {
+        var tcs = new TaskCompletionSource<(string status, Dictionary<string, object> values)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            NanooWithDrawalSearch(key, (status, values) => { tcs.TrySetResult((status, values)); return Task.CompletedTask; });
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            return null;
+        }
+
+        var (ok, (resultStatus, resultValues)) = await WaitNanooCallbackAsync(tcs.Task, "탈퇴 신청 조회");
+        // 시간대 표시가 없으면 UTC 다(원래 게임이 9시간을 더해 한국 시각으로 보였다).
+        var date = ok && resultStatus == Configure.PN_API_STATE_SUCCESS && resultValues != null
+                   && resultValues.TryGetValue("WithdrawalDate", out var raw)
+            ? NanooTimestamp.Parse(raw?.ToString(), 0)
+            : DateTimeOffset.MinValue;
+        if (date != DateTimeOffset.MinValue) return date;
+
+        Debug.LogWarning($"[PlayNanooRuntime] PlayNANOO 탈퇴 예정 시각을 읽지 못했습니다 — status: {resultStatus}, 응답: {DescribeValues(resultValues)}");
+        return null;
     }
 
     private Task<bool> RetryNanooSignInAfterRecreateAsync(string token, string accountType, string loginType)
@@ -550,7 +629,8 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
 
     // 즉시 탈퇴. 나누에는 즉시 탈퇴가 없다 — 탈퇴 요청의 유예(period)는 1일 이상만 전달된다(나누 문서 예제 `if (period > 0)`).
     // 그래서 나누는 가장 짧은 1일 유예로 탈퇴시키고 Supabase 계정은 바로 지운다. 그 하루 동안 같은 소셜 계정으로 다시
-    // 로그인하면 나누가 "탈퇴 신청 중"(30007)을 돌려 로그인이 막힌다(InterceptSocialSignInAsync).
+    // 로그인하면 나누가 "탈퇴 신청 중"(30007)을 돌려 탈퇴 취소 안내로 간다(StopForNanooWithdrawalAsync). 취소하면 나누에 남아 있던
+    // 데이터로 다시 시작한다.
     private const int NanooImmediateHoldDays = 1;
 
     private async Task<SupabaseResult> InterceptDeleteAccountNow(Func<Task<SupabaseResult>> sdkDelete)
@@ -630,7 +710,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         var tcs = new TaskCompletionSource<SupabaseResult>();
         NanooSocialChange(token, accountType, async (status, values) =>
         {
-            if (!HandleNanooCallback(status, values, loginType, "연동"))
+            if (!HandleNanooCallback(status, values, loginType, isLink: true))
             {
                 tcs.SetResult(SupabaseResult.Fail(
                     ExtractNanooErrorCode(values) == NanooAccountAlreadyLinkedCode ? NanooAccountAlreadyLinkedReason : failCode));
@@ -791,8 +871,9 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         return "{" + string.Join(", ", parts) + "}";
     }
 
-    private bool HandleNanooCallback(string status, Dictionary<string, object> values, string loginType, string action = "로그인")
+    private bool HandleNanooCallback(string status, Dictionary<string, object> values, string loginType, bool isLink = false)
     {
+        var action = isLink ? "연동" : "로그인";
         if (status == Configure.PN_API_STATE_SUCCESS)
         {
             ApplyNanooSession(values, $"{loginType} {action}");
@@ -804,12 +885,11 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         string errorCode = null;
         if (values != null && values.TryGetValue("ErrorCode", out var ecObj))
             errorCode = ecObj?.ToString();
-        if (errorCode == "30007")
+        // 로그인에서만 복구 키를 잡는다. 이벤트는 취소할 준비가 끝난 뒤 StopForNanooWithdrawalAsync 가 올린다 —
+        // 여기서 올리면 Supabase 응답보다 먼저 취소 버튼이 떠서, 누르면 취소할 것이 없다고 실패한다.
+        if (errorCode == NanooWithdrawalPendingCode && !isLink)
         {
-            _pendingWithdrawalKey = null;
-            if (values != null && values.TryGetValue("WithdrawalKey", out var wkObj))
-                _pendingWithdrawalKey = wkObj?.ToString();
-            TrueBaseNanoo.RaiseWithdrawalPending();
+            _pendingWithdrawalKey = values.TryGetValue("WithdrawalKey", out var wkObj) ? wkObj?.ToString() : null;
         }
         else
         {
@@ -842,6 +922,9 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     private async Task<(NanooSessionChangeScope Scope, NanooSessionSnapshot Previous)> BeginNanooLoginAsync()
     {
         var scope = await BeginNanooSessionChangeAsync();
+        // 앞선 로그인에서 막힌 계정의 탈퇴 취소 정보가 이번 계정에 쓰이지 않게 지운다.
+        _pendingWithdrawalKey = null;
+        SupabaseBridge.ClearNanooWithdrawalStop();
         if (!Supabase.IsLoggedIn)
         {
             // Supabase 만 끊긴 뒤(중복 로그인 감지·탈퇴 게이트 등) 남은 나누 세션은 되살릴 대상이 아니다. 남겨 두면 그 refresh 토큰과
@@ -1118,11 +1201,17 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         if (string.IsNullOrEmpty(key))
             return await sdkRedeem();
 
+        // 나누 복구가 실패하면 Supabase 예약은 건드리지 않는다(양쪽 lockstep 유지).
+        var restored = await RestoreNanooWithdrawalAsync(key);
+        return restored.IsSuccess ? await sdkRedeem() : restored;
+    }
+
+    private async Task<SupabaseResult> RestoreNanooWithdrawalAsync(string key)
+    {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         NanooWithDrawalRestore(key, status => { tcs.TrySetResult(status); return Task.CompletedTask; });
         var nanooStatus = await tcs.Task;
 
-        // 나누 복구가 실패하면 Supabase 예약은 건드리지 않는다(양쪽 lockstep 유지).
         if (nanooStatus != Configure.PN_API_STATE_SUCCESS)
         {
             Debug.LogWarning($"[PlayNanooRuntime] PlayNANOO 탈퇴 취소(WithDrawalRestore) 실패 — status: {nanooStatus}");
@@ -1131,7 +1220,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
 
         _pendingWithdrawalKey = null;
         ClearNanooWithdrawnMark();
-        return await sdkRedeem();
+        return SupabaseResult.Ok;
     }
 
     // ── PlayNANOO 토큰 주기 갱신 (1시간) ──────────────────────────────────────

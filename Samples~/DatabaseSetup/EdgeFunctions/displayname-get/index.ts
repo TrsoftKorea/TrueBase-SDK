@@ -60,6 +60,8 @@ function countCall(name: string, req: Request): void {
 }
 // ═══ END usage-count ═══
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 Deno.serve(async (req) => {
   countCall("displayname-get", req);
   const authHeader = req.headers.get("Authorization") ?? "";
@@ -110,12 +112,11 @@ Deno.serve(async (req) => {
   const admin = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const res = await admin
-    .from("display_names")
-    .select("display_name")
-    .eq("user_id", userId)
-    .limit(1)
-    .maybeSingle();
+  const find = (column: "user_id" | "account_id") =>
+    admin.from("display_names").select("display_name").eq(column, userId).limit(1).maybeSingle();
+  let res = await find("user_id");
+  // 게스트의 유저 ID 는 계정 번호다. 연동하면 유저 ID 가 바뀌므로, 연동 전에 받아 둔 ID 로도 찾게 계정 번호로 한 번 더 본다.
+  if (!res.error && !res.data && UUID.test(userId)) res = await find("account_id");
 
   if (res.error) {
     return new Response(

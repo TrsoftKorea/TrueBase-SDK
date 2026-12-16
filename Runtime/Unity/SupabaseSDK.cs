@@ -35,6 +35,9 @@ namespace TrueBase.Unity
         private const string CurrentServerCodeKey = "TrueBase.CurrentServerCode";
         private const string WithdrawalCancelTokenKey = "TrueBase.WithdrawalCancelToken";
         private const string WithdrawalCancelTokenExpiresAtKey = "TrueBase.WithdrawalCancelTokenExpiresAt";
+        // 토큰을 받은 때의 기기 시각(틱)과 그때부터의 유효 시간(초). 기기 시계가 틀려도 지난 시간으로 만료를 가린다.
+        private const string WithdrawalCancelTokenIssuedAtKey = "TrueBase.WithdrawalCancelTokenIssuedAt";
+        private const string WithdrawalCancelTokenLifetimeKey = "TrueBase.WithdrawalCancelTokenLifetime";
         private const string WithdrawalGateNameKey = "TrueBase.WithdrawalGateDisplayName";
         private const string WithdrawalGateWithdrawnAtKey = "TrueBase.WithdrawalGateWithdrawnAt";
         private const string WithdrawalGateServerNowKey = "TrueBase.WithdrawalGateServerNow";
@@ -108,6 +111,12 @@ namespace TrueBase.Unity
         /// 인자는 저장할 JSON(초기값 + <c>updated_at</c>). null이면(병행 운영 아님) 아무 일도 하지 않습니다.
         /// </summary>
         internal static Func<string, Task> _nanooResetStorage;
+
+        /// <summary>
+        /// PlayNANOO 에만 탈퇴 신청이 있어 로그인을 멈춘 계정의 취소 방법. 있으면 <see cref="TryRedeemWithdrawalCancelAsync"/>가
+        /// 취소 토큰을 찾지 않고 이것만 부른다 — Supabase 에 예약하지 못해 철회할 것이 없다. 다음 로그인을 시작하면 지운다.
+        /// </summary>
+        private static Func<Task<SupabaseResult>> _nanooOnlyWithdrawalCancel;
 
         /// <summary>PlayNANOO Apple 로그인 인터셉터가 등록되어 있는지 여부. 브라우저 기반 Apple 로그인 가드에 사용합니다.</summary>
         internal static bool IsPlayNanooAppleInterceptionActive => _interceptSignInWithAppleIdToken != null;
@@ -185,7 +194,59 @@ namespace TrueBase.Unity
             _interceptIAPGoogle = null;
             _nanooResetStorage  = null;
             _nanooAppleAndroidIdToken = null;
+            _nanooOnlyWithdrawalCancel = null;
         }
+
+        /// <summary>
+        /// PlayNANOO 에만 탈퇴 신청이 있는 계정의 Supabase 삭제도 같은 시각으로 예약하고, 탈퇴 예약 계정과 같은 절차(취소 토큰 발급·로그아웃)로
+        /// 로그인을 끝냅니다. PlayNANOO 이관 브릿지 전용.
+        /// <para>예약하지 않으면 PlayNANOO 계정이 지워진 뒤 이 로그인이 만든 Supabase 계정만 남습니다.</para>
+        /// </summary>
+        /// <param name="accountId">막힌 로그인의 계정. 기다리는 사이 다른 계정으로 바뀌었으면 그 계정은 건드리지 않습니다.</param>
+        /// <param name="scheduledAt">PlayNANOO 의 삭제 예정 시각. 모르면 null(운영 콘솔의 유예 기간을 씁니다).</param>
+        /// <returns>로그인을 끝낸 결과. 예약되지 않은 것을 확인했으면 null 이고 세션은 그대로입니다.</returns>
+        public static async Task<SupabaseResult> ScheduleNanooWithdrawalAsync(string accountId, DateTimeOffset? scheduledAt)
+        {
+            if (_bootstrap?.PublicProfileService == null || _currentSession == null)
+                return null;
+            if (CurrentAccountId != accountId)
+                return SupabaseResult.Fail(SupabaseErrorCode.WithdrawalStatusUnconfirmed);
+
+            var request = await _bootstrap.PublicProfileService.RequestWithdrawalAtAsync(_currentSession.AccessToken, scheduledAt);
+            if (CurrentAccountId != accountId)
+                return SupabaseResult.Fail(SupabaseErrorCode.WithdrawalStatusUnconfirmed);
+            // 응답만 끊기고 서버에는 예약됐을 수 있다. 실패로만 보고 PlayNANOO 만 취소하게 하면 남은 예약이 계정을 지우므로,
+            // 아래 게이트가 서버 상태를 다시 보고 정한다(못 보면 확인 실패로 멈춘다).
+            if (!request.IsSuccess)
+                Debug.LogWarning($"[Supabase] PlayNANOO 와 같은 시각의 탈퇴 예약 응답이 실패했습니다({request.ErrorCode}). 예약 상태를 다시 확인합니다.");
+
+            var gated = await HandleWithdrawalReservationGateAfterSignInAsync();
+            if (gated != null)
+                return SupabaseResult.Fail(gated.ErrorCode);
+            return CurrentAccountId == accountId ? null : SupabaseResult.Fail(SupabaseErrorCode.WithdrawalStatusUnconfirmed);
+        }
+
+        /// <summary>
+        /// PlayNANOO 에만 탈퇴 신청이 있는 계정의 로그인을 탈퇴 예약 계정과 같은 결과로 끝냅니다. PlayNANOO 이관 브릿지 전용.
+        /// <see cref="ScheduleNanooWithdrawalAsync"/>가 예약하지 못했을 때만 씁니다.
+        /// <para>Supabase 로그아웃을 마친 뒤 부르세요. 다음 <c>Supabase.RedeemWithdrawalCancelAsync()</c>는 <paramref name="cancel"/>만 실행합니다.</para>
+        /// </summary>
+        /// <param name="scheduledAt">PlayNANOO 의 삭제 예정 시각. 모르면 null.</param>
+        /// <param name="cancel">PlayNANOO 탈퇴 신청을 취소하는 방법.</param>
+        public static SupabaseResult StopSignInForNanooWithdrawal(DateTimeOffset? scheduledAt, Func<Task<SupabaseResult>> cancel)
+        {
+            ClearStoredWithdrawalCancelToken();
+            ClearStoredWithdrawalGateStatus();
+            if (scheduledAt.HasValue)
+                SaveStoredWithdrawalGateStatus(new WithdrawalStatus(
+                    null, scheduledAt.Value.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture), null, true, 0));
+
+            _nanooOnlyWithdrawalCancel = cancel;
+            return SupabaseResult.Fail(SupabaseErrorCode.WithdrawalGateBlocked);
+        }
+
+        /// <summary>앞선 로그인이 남긴 PlayNANOO 탈퇴 취소 방법을 지웁니다. 다른 계정의 취소로 쓰이지 않게 로그인을 시작할 때 부릅니다.</summary>
+        public static void ClearNanooWithdrawalStop() => _nanooOnlyWithdrawalCancel = null;
 
         /// <summary>
         /// Android 에서 Apple ID 토큰을 받아 오는 방법을 등록합니다. PlayNANOO 이관 브릿지 전용.
@@ -298,6 +359,7 @@ namespace TrueBase.Unity
             public const string UserDataPatchDiff = "Supabase.UserData.PatchDiff";
             public const string UserDataSaveSummary = "Supabase.UserData.SaveSummary";
             public const string UserDataDelete = "Supabase.UserData.Delete";
+            public const string UserDataCopyFrom = "Supabase.UserData.CopyFrom";
             public const string AuthRestoreSession = "Supabase.Auth.RestoreSession";
             public const string ProfilePublicNameGet = "Supabase.Profile.Name.Get";
             public const string ProfileMyNameSet = "Supabase.Profile.Name.Set";
@@ -1770,6 +1832,16 @@ namespace TrueBase.Unity
             return LogAndReturn(ApiLogTags.UserDataDelete, r);
         }
 
+        /// <summary>다른 플레이어의 저장 데이터를 내 계정에 덮어씁니다. 저장을 멈추는 일은 <see cref="StaticUserSave{TRow}.CopyFromAsync"/>가 합니다.</summary>
+        public static async Task<SupabaseResult> TryCopyUserDataFromAsync(string playerId)
+        {
+            var ready = await EnsureReadySessionForSaveAsync();
+            if (!ready.IsSuccess)
+                return LogAndReturnResult(ApiLogTags.UserDataCopyFrom, SupabaseResult.Fail(ready.ErrorCode ?? "auth_not_signed_in"));
+
+            return LogAndReturnResult(ApiLogTags.UserDataCopyFrom, await UserSaves.CopyFromAsync(playerId));
+        }
+
         /// <summary>세이브 전송이 실패 상태로 들어가거나 벗어날 때. 게임 쪽 설명은 <see cref="Supabase.OnSaveStatusChanged"/>.</summary>
         public static event Action<SupabaseResult> OnSaveStatusChanged;
 
@@ -2119,6 +2191,8 @@ namespace TrueBase.Unity
 
                 // 보낼 변경분이 없어 건너뛴 경우 — 오류가 아니다
                 case SupabaseErrorCode.UserSaveNoChanges:
+                // 데이터 복사 권한이 없는 계정 — 게임이 문구로 안내하는 시험 메뉴의 정상 거절
+                case SupabaseErrorCode.UserSaveCopyNotAllowed:
 
                 // 리더보드 — 기간이 끝났거나 아직 기록이 없는 경우
                 case SupabaseErrorCode.LeaderboardEnded:
@@ -2140,6 +2214,8 @@ namespace TrueBase.Unity
                 // 탈퇴 라이프사이클 — 예약 게이트 차단·탈퇴 완료로 재로그인 필요
                 case SupabaseErrorCode.WithdrawalGateBlocked:
                 case SupabaseErrorCode.WithdrawalDeleted:
+                // 취소 안내를 오래 열어 둔 경우 — 다시 로그인하면 풀린다
+                case SupabaseErrorCode.WithdrawalCancelTokenExpired:
 
                 // 채팅 — 유저가 입력·상태 때문에 거절당한 경우
                 case SupabaseErrorCode.ChatMessageEmpty:
@@ -4117,6 +4193,8 @@ namespace TrueBase.Unity
             if (result == null || !result.IsSuccess || result.Data == null)
             {
                 var err = result?.ErrorCode ?? "withdrawal_cancel_redeem_failed";
+                if (ExtractEdgeFunctionReason(err) == SupabaseErrorCode.WithdrawalCancelTokenExpired)
+                    return SupabaseResult<bool>.Fail(SupabaseErrorCode.WithdrawalCancelTokenExpired);
                 if (err.IndexOf("Missing authorization header", StringComparison.OrdinalIgnoreCase) >= 0)
                     return SupabaseResult<bool>.Fail(SupabaseErrorCode.WithdrawalCancelJwtVerifyMustBeOff);
 
@@ -4134,11 +4212,30 @@ namespace TrueBase.Unity
         /// <inheritdoc cref="RedeemWithdrawalCancelAsync"/>
         public static async Task<SupabaseResult> TryRedeemWithdrawalCancelAsync(string cancelToken = null)
         {
+            var nanooOnlyCancel = _nanooOnlyWithdrawalCancel;
+            if (nanooOnlyCancel != null)
+            {
+                var nanooResult = await nanooOnlyCancel();
+                if (nanooResult.IsSuccess)
+                {
+                    // 기다리는 동안 새 로그인이 다시 멈췄으면 그쪽 취소 방법은 남긴다.
+                    if (_nanooOnlyWithdrawalCancel == nanooOnlyCancel)
+                        _nanooOnlyWithdrawalCancel = null;
+                    ClearStoredWithdrawalGateStatus();
+                }
+                return LogAndReturnResult(ApiLogTags.ProfileWithdrawalCancelRedeem, nanooResult);
+            }
+
             // 취소할 토큰이 없으면 인터셉터(나누 복구)도 부르지 않는다. 먼저 부르면 나누만 취소되고
             // Supabase 예약은 WithdrawalCancelTokenEmpty 로 남아 양쪽이 갈라진다(로그인을 멈춘 경로는 토큰을 발급하지 않는다).
             if (string.IsNullOrWhiteSpace(cancelToken) && string.IsNullOrWhiteSpace(ReadStoredWithdrawalCancelToken()))
                 return LogAndReturn(ApiLogTags.ProfileWithdrawalCancelRedeem,
                     SupabaseResult<bool>.Fail(SupabaseErrorCode.WithdrawalCancelTokenEmpty));
+
+            // 만료된 토큰도 같다 — PlayNANOO 를 먼저 풀면 되돌릴 수 없고 Supabase 취소만 실패한다. 다시 로그인해 새 토큰을 받게 한다.
+            if (IsStoredWithdrawalCancelTokenExpired(cancelToken))
+                return LogAndReturn(ApiLogTags.ProfileWithdrawalCancelRedeem,
+                    SupabaseResult<bool>.Fail(SupabaseErrorCode.WithdrawalCancelTokenExpired));
 
             if (_interceptRedeemWithdrawalCancel != null)
                 return await _interceptRedeemWithdrawalCancel(async () => {
@@ -5035,7 +5132,38 @@ namespace TrueBase.Unity
                 PlayerPrefs.DeleteKey(WithdrawalCancelTokenExpiresAtKey);
             else
                 PlayerPrefs.SetString(WithdrawalCancelTokenExpiresAtKey, expiresAtIso.Trim());
+
+            // 바로 앞에서 저장한 서버 시각을 기준으로 유효 시간을 잰다.
+            if (TryParseIso(expiresAtIso, out var expiresAt)
+                && TryParseIso(PlayerPrefs.GetString(WithdrawalGateServerNowKey, null), out var serverNow)
+                && expiresAt > serverNow)
+            {
+                PlayerPrefs.SetString(WithdrawalCancelTokenIssuedAtKey, DateTime.UtcNow.Ticks.ToString());
+                PlayerPrefs.SetInt(WithdrawalCancelTokenLifetimeKey, (int)Math.Min((expiresAt - serverNow).TotalSeconds, int.MaxValue));
+            }
+            else
+            {
+                PlayerPrefs.DeleteKey(WithdrawalCancelTokenIssuedAtKey);
+                PlayerPrefs.DeleteKey(WithdrawalCancelTokenLifetimeKey);
+            }
             PlayerPrefs.Save();
+        }
+
+        private static bool TryParseIso(string iso, out DateTimeOffset value) =>
+            DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out value);
+
+        /// <summary>쓰려는 취소 토큰이 이 기기에 저장된 토큰이고 유효 시간이 지났는지. 알 수 없으면 false(서버가 판단합니다).</summary>
+        private static bool IsStoredWithdrawalCancelTokenExpired(string cancelToken)
+        {
+            if (!string.IsNullOrWhiteSpace(cancelToken) && cancelToken.Trim() != ReadStoredWithdrawalCancelToken())
+                return false;
+            if (!long.TryParse(PlayerPrefs.GetString(WithdrawalCancelTokenIssuedAtKey, null), out var issuedTicks))
+                return false;
+
+            var elapsed = (DateTime.UtcNow.Ticks - issuedTicks) / (double)TimeSpan.TicksPerSecond;
+            // PlayNANOO 취소를 기다리는 사이에 만료되지 않게 30초 일찍 만료로 본다.
+            return elapsed + 30 >= PlayerPrefs.GetInt(WithdrawalCancelTokenLifetimeKey, int.MaxValue);
         }
 
         internal static string ReadStoredWithdrawalCancelToken()
@@ -5048,6 +5176,8 @@ namespace TrueBase.Unity
         {
             PlayerPrefs.DeleteKey(WithdrawalCancelTokenKey);
             PlayerPrefs.DeleteKey(WithdrawalCancelTokenExpiresAtKey);
+            PlayerPrefs.DeleteKey(WithdrawalCancelTokenIssuedAtKey);
+            PlayerPrefs.DeleteKey(WithdrawalCancelTokenLifetimeKey);
             PlayerPrefs.Save();
         }
 

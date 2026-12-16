@@ -36,6 +36,9 @@ public class PlayNanooRuntime : PlayNanooRuntimeBase
     protected override void NanooWithDrawal(int holdDays, Func<string, Task> cb)
         => _plugin.AccountManagerV20240401.WithDrawal(holdDays, async (s, _, _, _) => await cb(s));
 
+    protected override void NanooWithDrawalSearch(string key, Func<string, Dictionary<string, object>, Task> cb)
+        => _plugin.AccountManagerV20240401.WithDrawalSearch(key, async (s, _, _, v) => await cb(s, v));
+
     protected override void NanooWithDrawalRestore(string key, Func<string, Task> cb)
         => _plugin.AccountManagerV20240401.WithDrawalRestore(key, async (s, _, _, _) => await cb(s));
 

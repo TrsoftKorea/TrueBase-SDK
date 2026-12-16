@@ -143,7 +143,8 @@ export default defineConfig({
               { text: '즉시 저장 후 대기', link: '/guide/user-data/save-now' },
               { text: '즉시 저장 요청', link: '/guide/user-data/request-save' },
               { text: '저장 실패 알림', link: '/guide/user-data/save-status' },
-              { text: '세이브 삭제', link: '/guide/user-data/delete' }
+              { text: '세이브 삭제', link: '/guide/user-data/delete' },
+              { text: '플레이어 데이터 복사', link: '/guide/user-data/copy' }
             ]
           }
         ]

@@ -465,6 +465,33 @@ namespace TrueBase.Core.Data
         }
 
         /// <summary>
+        /// 정해진 시각에 지우는 탈퇴를 예약합니다. 이미 예약된 계정은 그대로 둡니다.
+        /// RPC: <c>ts_request_withdrawal_at(p_at)</c>.
+        /// </summary>
+        /// <param name="accessToken">현재 로그인 세션의 액세스 토큰. 필수.</param>
+        /// <param name="at">삭제 시각. null이면 서버가 운영 콘솔의 유예 기간으로 정합니다.</param>
+        public async Task<SupabaseResult> RequestWithdrawalAtAsync(string accessToken, DateTimeOffset? at)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken))
+                return SupabaseResult.Fail(SupabaseErrorCode.AccessTokenEmpty);
+
+            var r = await SupabaseRestHelpers.CallRpcAsync(
+                _httpClient, _supabaseUrl, _publishableKey, accessToken,
+                "ts_request_withdrawal_at",
+                _jsonSerializer.ToJson(new WithdrawalRequestAtBody
+                {
+                    p_at = at?.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture)
+                }));
+            return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
+        }
+
+        [Serializable]
+        private sealed class WithdrawalRequestAtBody
+        {
+            public string p_at;
+        }
+
+        /// <summary>
         /// 로그인한 본인의 탈퇴 예약 게이트 상태를 조회합니다.
         /// RPC: <c>ts_my_withdrawal_status</c>.
         /// </summary>

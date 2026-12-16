@@ -258,6 +258,7 @@ namespace TrueBase.Editor.MacBuild
             // 맥에 멈추라고 따로 보내고, 맥 명령이 정리를 끝내 연결이 닫히기를 기다린다.
             var stop = Task.CompletedTask;
             int code;
+            token.ThrowIfCancellationRequested();
             using (token.Register(() => stop = StopRemoteAsync()))
                 code = await MacBuildShell.RunAsync(MacBuildShell.Ssh, MacBuildShell.SshArguments(command), OnRemoteLine, CancellationToken.None);
 
@@ -300,7 +301,8 @@ namespace TrueBase.Editor.MacBuild
             try
             {
                 SetStage("맥 빌드 멈추는 중");
-                var command = $"f={PidFile}; p=$(cat \"$f\" 2>/dev/null); rm -f \"$f\"; " +
+                // 접속하자마자 취소하면 번호 파일이 아직 없다. 그냥 지나가면 맥 빌드가 끝까지 돌아 올라가므로 잠깐 기다린다.
+                var command = $"f={PidFile}; i=0; while [ ! -s \"$f\" ] && [ $i -lt 15 ]; do sleep 1; i=$((i+1)); done; p=$(cat \"$f\" 2>/dev/null); rm -f \"$f\"; " +
                               "if [ -n \"$p\" ]; then kill -TERM -- -$p 2>/dev/null; " +
                               "i=0; while pgrep -g $p >/dev/null 2>&1 && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done; " +
                               "kill -KILL -- -$p 2>/dev/null; fi; true";

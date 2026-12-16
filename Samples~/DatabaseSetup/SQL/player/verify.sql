@@ -168,6 +168,7 @@ from (
       ('ts_ensure_my_profile'),
       ('ts_ensure_my_row'),
       ('ts_user_data_reset_pending'),
+      ('ts_user_data_copy_from'),
       ('ts_my_server_id'),
       ('ts_sync_server_id_by_account'),
       ('ts_transfer_my_server'),
@@ -197,6 +198,7 @@ from (
       ('ts_run_due_mail_schedules'),
       ('ts_server_now'),
       ('ts_request_withdrawal'),
+      ('ts_request_withdrawal_at'),
       ('ts_withdrawal_delay_days'),
       ('ts_app_status'),
       ('ts_remote_config_get'),
@@ -441,11 +443,13 @@ from (
       ('ts_ensure_my_profile',            'auth'),
       ('ts_ensure_my_row',                'auth'),
       ('ts_user_data_reset_pending',      'auth'),
+      ('ts_user_data_copy_from',          'auth'),
       ('ts_my_server_id',                 'auth'),
       ('ts_my_withdrawal_status',         'auth'),
       ('ts_after_sign_in',                'auth'),
       ('ts_session_heartbeat',            'auth'),
       ('ts_request_withdrawal',           'auth'),
+      ('ts_request_withdrawal_at',        'auth'),
       ('ts_withdrawal_delay_days',        'auth'),
       ('ts_transfer_my_server',           'auth'),
       ('ts_delete_my_anon_recovery_tokens', 'auth'),
@@ -538,8 +542,8 @@ from (
       'ts_public_data_get', 'ts_public_data_set',
       'ts_push_preferences_get', 'ts_push_preferences_set', 'ts_push_register', 'ts_push_unregister',
       'ts_remote_config_get', 'ts_request_limit_check', 'ts_request_limit_ping',
-      'ts_request_withdrawal', 'ts_server_now', 'ts_session_heartbeat', 'ts_support_unread_count',
-      'ts_transfer_my_server', 'ts_user_data_reset_pending', 'ts_view_mail_for_user', 'ts_withdrawal_delay_days'
+      'ts_request_withdrawal', 'ts_request_withdrawal_at', 'ts_server_now', 'ts_session_heartbeat', 'ts_support_unread_count',
+      'ts_transfer_my_server', 'ts_user_data_copy_from', 'ts_user_data_reset_pending', 'ts_view_mail_for_user', 'ts_withdrawal_delay_days'
     )
 
   union all

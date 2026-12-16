@@ -8,6 +8,7 @@
 |------|------|
 | [`Supabase.LoadUserSaveAsync`](/guide/user-data/load) | 생성된 세이브 클래스 로드 |
 | [`Supabase.DeleteUserSaveAsync`](/guide/user-data/delete) | 세이브 삭제 · 기본값 리셋 |
+| [`Supabase.CopyUserSaveFromAsync`](/guide/user-data/copy) | 다른 플레이어의 데이터를 내 계정에 덮어쓰기 |
 | [`Supabase.SaveNowAsync`](/guide/user-data/save-now) | 변경분 즉시 전송 후 완료 대기 |
 | [`Supabase.RequestSave`](/guide/user-data/request-save) | 대기 없이 즉시 전송 요청 |
 | [`Supabase.OnSaveStatusChanged`](/guide/user-data/save-status) | 저장 실패와 복구 알림 |

@@ -19,6 +19,7 @@ namespace TrueBase.Unity
         Task<SupabaseSaveResult> SaveNowAsync(int timeoutMs);
         SupabaseResult RequestSave();
         Task<SupabaseResult> DeleteAsync();
+        Task<SupabaseResult> CopyFromAsync(string playerId);
 
         /// <summary>서버가 세이브 칸에 직접 더하는 요청(우편 받기)을 보내기 직전에 부릅니다. <see cref="ApplyServerAdd"/>에 넘깁니다.</summary>
         ServerAddMark BeginServerAdd();

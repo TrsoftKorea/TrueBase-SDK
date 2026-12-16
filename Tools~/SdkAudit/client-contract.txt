@@ -124,3 +124,5 @@ rpc ts_player_report p_chat_message_id,p_memo,p_reasons,p_target_account_id
 rpc ts_player_unblock p_target_account_id
 rpc ts_public_data_get p_account_id
 rpc ts_public_data_set p_data
+rpc ts_user_data_copy_from p_player
+rpc ts_request_withdrawal_at p_at

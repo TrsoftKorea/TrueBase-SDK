@@ -622,6 +622,10 @@ begin
   update public.mails set user_id = v_stable
    where account_id = v_uid and user_id is distinct from v_stable;
 
+  -- 남의 닉네임 조회(displayname-get)도 user_id 로 찾는다 — 옮기지 않으면 연동한 플레이어의 이름이 빈 값으로 나온다.
+  update public.display_names set user_id = v_stable
+   where account_id = v_uid and user_id is distinct from v_stable;
+
   -- 푸시(23절)도 user_id 로 묶여 있다 — 옮기지 않으면 연동 전에 끈 알림이 다시 오고 등록한 기기로 알림이 안 간다.
   -- 수신 설정은 연동하던 게스트 쪽이 최근 것이라 그것을 남긴다.
   if v_old_user is not null and v_old_user is distinct from v_stable then
@@ -791,6 +795,13 @@ drop trigger if exists trg_display_names_force_owner on public.display_names;
 create trigger trg_display_names_force_owner
 before insert or update on public.display_names
 for each row execute function public.ts_display_names_force_owner();
+
+-- 연동 때 user_id 를 함께 옮기지 않던 때에 어긋난 줄을 프로필 값으로 맞춘다(지금은 ts_ensure_my_profile 이 옮긴다).
+update public.display_names d
+set user_id = p.user_id
+from public.user_profiles p
+where p.account_id = d.account_id
+  and d.user_id is distinct from p.user_id;
 
 -- 닉네임 길이는 displayname-set 이 64자로 막지만, 표를 직접 쓰는 길도 있어 표에도 건다.
 do $$
@@ -1534,6 +1545,7 @@ grant execute on function public.ts_session_heartbeat(integer) to authenticated;
 --   hide_from_stats    리더보드 순위(15절)와 통계·대시보드·동시접속자(9절·16절)에서 뺀다. 매출·사용량은 그대로 센다
 --   config_preview     원격 설정의 운영 계정 값을 받는다(8절 ts_remote_config_get)
 --   test_recipient     우편 시험 발송(대상 'operators', 12절)을 받는다
+--   data_copy          게임에서 다른 플레이어의 저장 데이터를 자기 계정에 덮어쓴다(11절 ts_user_data_copy_from)
 -- 유저 ID(user_profiles.user_id)로 잡아 계정 전환·재로그인에도 이어진다.
 -- ---------------------------------------------------------------------------
 create table if not exists public.operator_accounts (
@@ -1544,10 +1556,12 @@ create table if not exists public.operator_accounts (
   hide_from_stats    boolean     not null default false,
   config_preview     boolean     not null default false,
   test_recipient     boolean     not null default false,
+  data_copy          boolean     not null default false,
   created_at         timestamptz not null default now(),
   created_by         text,
   updated_at         timestamptz not null default now()
 );
+alter table public.operator_accounts add column if not exists data_copy boolean not null default false;
 alter table public.operator_accounts enable row level security;
 -- [의도적] 정책 없음 — 아래 함수만 쓴다.
 revoke all on table public.operator_accounts from anon, authenticated;
@@ -1571,6 +1585,7 @@ as $$
              when 'hide_from_stats'    then o.hide_from_stats
              when 'config_preview'     then o.config_preview
              when 'test_recipient'     then o.test_recipient
+             when 'data_copy'          then o.data_copy
              else false end
        and (o.user_id = p_account::text
             or exists (select 1 from public.user_profiles p where p.account_id = p_account and p.user_id = o.user_id)
@@ -1596,6 +1611,7 @@ as $$
              when 'hide_from_stats'    then o.hide_from_stats
              when 'config_preview'     then o.config_preview
              when 'test_recipient'     then o.test_recipient
+             when 'data_copy'          then o.data_copy
              else false end
   )
   -- 리더보드 조회마다 불린다 — 계정 표를 훑지 않게 계정 번호 꼴은 그대로 돌려주고(없는 번호가 섞여도 in·not in 결과는 같다),
@@ -3387,6 +3403,44 @@ comment on function public.ts_request_withdrawal(integer) is
   '탈퇴 예약. 운영 콘솔의 탈퇴 유예 일수 뒤 기준 시간대 자정에 삭제(p_delay_days 는 옛 빌드 호환용, 안 씀). 익명 복구 토큰도 함께 삭제.';
 
 grant execute on function public.ts_request_withdrawal(integer) to authenticated;
+
+-- ts_request_withdrawal_at — 정해진 시각에 지우는 탈퇴 예약. 플레이나누 병행 게임에서 플레이나누에만 탈퇴를 신청한 계정이
+-- 로그인하면 SDK 가 플레이나누의 삭제 예정 시각으로 부른다. 예약하지 않으면 플레이나누 계정이 지워진 뒤 이 로그인이 만든
+-- 트루베이스 계정만 남는다. p_at 이 비면(시각 조회 실패) 운영 콘솔의 유예 기간을 쓴다.
+-- 본인 계정만 건드리고, 이미 예약된 계정은 그대로 둔다. 시각은 1시간 뒤 ~ 90일 뒤로 자른다(지난 시각이면 취소할 틈이 없다).
+create or replace function public.ts_request_withdrawal_at(p_at timestamptz default null)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_at timestamptz;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select withdrawn_at into v_at from public.user_profiles where account_id = auth.uid();
+  if v_at is not null then
+    return v_at;
+  end if;
+
+  select r.scheduled_at into v_at from public.ts_request_withdrawal(1) r;
+  if p_at is not null then
+    update public.user_profiles
+       set withdrawn_at = least(greatest(p_at, now() + interval '1 hour'), now() + interval '90 days')
+     where account_id = auth.uid()
+    returning withdrawn_at into v_at;
+  end if;
+  return v_at;
+end;
+$$;
+
+comment on function public.ts_request_withdrawal_at(timestamptz) is
+  '정해진 시각에 지우는 탈퇴 예약. 플레이나누에만 탈퇴를 신청한 계정을 같은 시각에 지우려고 SDK 가 부른다. 이미 예약됐으면 그 시각을 돌려준다.';
+revoke all on function public.ts_request_withdrawal_at(timestamptz) from public, anon, authenticated;
+grant execute on function public.ts_request_withdrawal_at(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- ts_my_withdrawal_status — 본인 탈퇴 예약 상태 조회
@@ -6465,7 +6519,7 @@ as $$
     when n ~ '^(usage-sync$|ts_usage_)'                     then '사용량 수집'
     when n ~ 'remote_config'                                then '원격 설정'
     when n ~ '^(user_sessions|ts_session_|ts_after_sign_in|ts_record_daily_activity|ts_anon_recovery)' then '접속 관리'
-    when n ~ '^(user_data|ts_ensure_my_row|ts_user_data_reset_pending)' then '세이브'
+    when n ~ '^(user_data|ts_ensure_my_row|ts_user_data_reset_pending|ts_user_data_copy_from)' then '세이브'
     when n ~ 'lobby'                                        then '매치 로비'
     when n ~ 'chat'                                         then '채팅'
     when n ~ 'friend'                                       then '친구'
@@ -7271,7 +7325,7 @@ begin
   -- 남은 권한이 없으면 운영 계정에서도 뺀다.
   delete from public.operator_accounts
    where user_id = p_user_id
-     and not (maintenance_bypass or version_bypass or hide_from_stats or config_preview or test_recipient);
+     and not (maintenance_bypass or version_bypass or hide_from_stats or config_preview or test_recipient or data_copy);
 end;
 $$;
 
@@ -7287,6 +7341,7 @@ as $$
            'user_id', o.user_id, 'note', o.note,
            'maintenance_bypass', o.maintenance_bypass, 'version_bypass', o.version_bypass,
            'hide_from_stats', o.hide_from_stats, 'config_preview', o.config_preview, 'test_recipient', o.test_recipient,
+           'data_copy', o.data_copy,
            'created_at', o.created_at, 'created_by', o.created_by, 'updated_at', o.updated_at,
            'account_id', a.account_id,
            'display_name', (select d.display_name from public.display_names d where d.account_id = a.account_id))
@@ -7304,11 +7359,14 @@ as $$
 $$;
 
 -- 등록·수정 한 번에. 권한은 화면의 값 그대로 덮어쓴다.
+-- p_data_copy 는 나중에 생긴 권한이라 보내지 않으면(옛 콘솔 서버 함수) 지금 값을 그대로 둔다.
+drop function if exists public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text);
 create or replace function public.ts_admin_operator_account_set(
   p_user_id text, p_note text,
   p_maintenance_bypass boolean, p_version_bypass boolean, p_hide_from_stats boolean,
   p_config_preview boolean, p_test_recipient boolean,
-  p_by text default null
+  p_by text default null,
+  p_data_copy boolean default null
 )
 returns void
 language plpgsql
@@ -7345,13 +7403,15 @@ begin
     raise exception 'operator_user_not_found';
   end if;
   insert into public.operator_accounts
-    (user_id, note, maintenance_bypass, version_bypass, hide_from_stats, config_preview, test_recipient, created_by)
+    (user_id, note, maintenance_bypass, version_bypass, hide_from_stats, config_preview, test_recipient, data_copy, created_by)
   values (v_id, left(coalesce(p_note, ''), 100), coalesce(p_maintenance_bypass, false), coalesce(p_version_bypass, false),
-          coalesce(p_hide_from_stats, false), coalesce(p_config_preview, false), coalesce(p_test_recipient, false), p_by)
+          coalesce(p_hide_from_stats, false), coalesce(p_config_preview, false), coalesce(p_test_recipient, false),
+          coalesce(p_data_copy, false), p_by)
   on conflict (user_id) do update set
     note = excluded.note, maintenance_bypass = excluded.maintenance_bypass, version_bypass = excluded.version_bypass,
     hide_from_stats = excluded.hide_from_stats, config_preview = excluded.config_preview,
-    test_recipient = excluded.test_recipient, updated_at = now();
+    test_recipient = excluded.test_recipient,
+    data_copy = coalesce(p_data_copy, operator_accounts.data_copy), updated_at = now();
 end;
 $$;
 
@@ -7374,7 +7434,7 @@ comment on function public.ts_admin_maintenance_allow_list() is '점검 통과 �
 comment on function public.ts_admin_maintenance_allow_add(text, text, text) is '운영 계정의 점검 통과 권한 켜기(옛 화면용). service_role 전용.';
 comment on function public.ts_admin_maintenance_allow_remove(text) is '운영 계정의 점검 통과 권한 끄기(옛 화면용). service_role 전용.';
 comment on function public.ts_admin_operator_accounts_list() is '운영 계정 목록과 계정별 권한. service_role 전용.';
-comment on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text) is
+comment on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text, boolean) is
   '운영 계정 등록·수정(권한은 넘긴 값으로 덮어씀). service_role 전용.';
 comment on function public.ts_admin_operator_account_remove(text) is '운영 계정 빼기. service_role 전용.';
 
@@ -7388,7 +7448,7 @@ revoke all on function public.ts_admin_maintenance_allow_list()                 
 revoke all on function public.ts_admin_maintenance_allow_add(text, text, text)  from public, anon, authenticated;
 revoke all on function public.ts_admin_maintenance_allow_remove(text)           from public, anon, authenticated;
 revoke all on function public.ts_admin_operator_accounts_list()                  from public, anon, authenticated;
-revoke all on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text)
+revoke all on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text, boolean)
   from public, anon, authenticated;
 revoke all on function public.ts_admin_operator_account_remove(text)             from public, anon, authenticated;
 grant execute on function public.ts_app_status(text)           to anon, authenticated;
@@ -7399,7 +7459,7 @@ grant execute on function public.ts_admin_maintenance_allow_list()              
 grant execute on function public.ts_admin_maintenance_allow_add(text, text, text) to service_role;
 grant execute on function public.ts_admin_maintenance_allow_remove(text)          to service_role;
 grant execute on function public.ts_admin_operator_accounts_list()                 to service_role;
-grant execute on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text)
+grant execute on function public.ts_admin_operator_account_set(text, text, boolean, boolean, boolean, boolean, boolean, text, boolean)
   to service_role;
 grant execute on function public.ts_admin_operator_account_remove(text)            to service_role;
 
@@ -8290,6 +8350,83 @@ $$;
 
 revoke all on function public.ts_user_data_reset_pending() from public, anon, authenticated;
 grant execute on function public.ts_user_data_reset_pending() to authenticated;
+
+-- 다른 플레이어의 저장 데이터를 내 계정에 덮어쓴다 — 시험용. SDK CopyUserSaveFromAsync 가 부른다.
+-- 남의 데이터를 통째로 받는 기능이라 게임 버튼을 숨기는 것으로는 막히지 않는다. 운영 계정의 data_copy 권한을 여기서 확인한다.
+-- 상대의 행은 읽기만 한다. 게임 칸만 옮기고 SDK 가 관리하는 칸(계정·서버·저장 시각)은 내 것을 둔다.
+-- 덮어쓰기 전 값은 변경 로그에 'copy:<상대 계정 ID>' 로 남아 콘솔에서 "이 변경 전으로" 되돌릴 수 있다.
+-- p_player: 유저 ID(user_profiles.user_id) 또는 계정 ID.
+create or replace function public.ts_user_data_copy_from(p_player text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_in  text := btrim(coalesce(p_player, ''));
+  v_src uuid;
+  v_set text;
+  v_at  timestamptz;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if not public.ts_operator_has(v_uid, 'data_copy') then
+    raise exception 'user_save_copy_not_allowed';
+  end if;
+  if v_in = '' then
+    raise exception 'player_target_required';
+  end if;
+
+  select p.account_id into v_src
+  from public.user_profiles p
+  where p.user_id = v_in and p.account_id is not null
+  limit 1;
+  if v_src is null and v_in ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    v_src := v_in::uuid;
+  end if;
+
+  if v_src = v_uid then
+    raise exception 'player_target_self';
+  end if;
+  if v_src is null or not exists (select 1 from public.user_data where account_id = v_src) then
+    raise exception 'player_not_found';
+  end if;
+
+  if not exists (select 1 from public.user_data where account_id = v_uid) then
+    perform public.ts_ensure_my_row('user_data');
+  end if;
+
+  select coalesce(string_agg(format(', %1$I = s.%1$I', c.column_name), ''), '') into v_set
+  from information_schema.columns c
+  where c.table_schema = 'public' and c.table_name = 'user_data'
+    and c.column_name not in ('id','account_id','user_id','server_id','updated_at');
+
+  perform set_config('app.log_source', 'copy:' || v_src::text, true);
+  execute format($f$
+    update public.user_data u
+    set updated_at = now() %s
+    from public.user_data s
+    where u.account_id = $1 and s.account_id = $2
+    returning u.updated_at
+  $f$, v_set)
+  into v_at
+  using v_uid, v_src;
+
+  -- 확인한 뒤에 상대 계정이 지워졌다.
+  if v_at is null then
+    raise exception 'player_not_found';
+  end if;
+
+  return jsonb_build_object('account_id', v_src, 'updated_at', v_at);
+end;
+$$;
+
+comment on function public.ts_user_data_copy_from(text) is
+  '다른 플레이어의 저장 데이터를 내 계정에 덮어쓴다. 운영 계정의 data_copy 권한 필요. p_player 는 유저 ID 또는 계정 ID.';
+revoke all on function public.ts_user_data_copy_from(text) from public, anon, authenticated;
+grant execute on function public.ts_user_data_copy_from(text) to authenticated;
 
 
 -- #############################################################################
@@ -18562,7 +18699,7 @@ grant execute on function public.ts_admin_legal_delete(bigint)                  
 
 -- ---------------------------------------------------------------------------
 -- 약관 동의 기록 — 게임 첫 실행 동의 화면에서 플레이어가 동의한 이용약관·개인정보처리방침 판과 만 14세 이상 확인.
--- 동의 증거라 지우지 않는다: 탈퇴·플레이어 전체 초기화에도 남고(외래 키 없음), 유저 ID 로 찾는다 — 게스트가 연동해
+-- 동의 증거라 탈퇴·플레이어 전체 초기화에도 남기고 계정 삭제 1년 뒤 지운다(9절 purge_at, 외래 키 없음). 유저 ID 로 찾는다 — 게스트가 연동해
 -- 유저 ID 가 바뀌면 그 전 동의는 계정 번호로 찾는다.
 -- 바뀔 때만 한 줄 더 쌓는다(같은 판을 다시 보내면 쌓지 않음). 게시한 판이 바뀌면(시행일이 지나면) 다시 묻는다 —
 -- 판단은 ts_legal_consent_get 의 needs_consent.
@@ -18710,7 +18847,7 @@ as $$
    where c.user_id = p_user_id or (p_account_id is not null and c.account_id = p_account_id);
 $$;
 
-comment on table public.legal_consents is '약관 동의 기록(동의 증거, 지우지 않음). 유저 ID 로 묶는다.';
+comment on table public.legal_consents is '약관 동의 기록(동의 증거, 계정 삭제 1년 뒤 지움). 유저 ID 로 묶는다.';
 comment on function public.ts_legal_current(text) is '지금 시행 중인 약관·방침 판(번호·시행일). 없으면 null.';
 comment on function public.ts_legal_versions() is '지금 시행 중인 이용약관·개인정보처리방침 판. 게임이 로그인 전에도 부른다.';
 comment on function public.ts_legal_consent_user_id() is '동의 기록을 묶는 유저 ID(프로필 유저 ID, 없으면 계정 번호).';
@@ -19902,11 +20039,13 @@ grant execute on function public.ts_request_limit_ping()                        
 grant execute on function public.ts_ensure_my_profile(text, text)          to authenticated;
 grant execute on function public.ts_ensure_my_row(text, text)              to authenticated;
 grant execute on function public.ts_user_data_reset_pending()               to authenticated;
+grant execute on function public.ts_user_data_copy_from(text)              to authenticated;
 grant execute on function public.ts_my_server_id()                         to authenticated;
 grant execute on function public.ts_my_withdrawal_status()                 to authenticated;
 grant execute on function public.ts_after_sign_in(text, text)              to authenticated;
 grant execute on function public.ts_session_heartbeat(integer)             to authenticated;
 grant execute on function public.ts_request_withdrawal(integer)            to authenticated;
+grant execute on function public.ts_request_withdrawal_at(timestamptz)     to authenticated;
 grant execute on function public.ts_withdrawal_delay_days()                to authenticated;
 grant execute on function public.ts_transfer_my_server(text, text)         to authenticated;
 grant execute on function public.ts_delete_my_anon_recovery_tokens()       to authenticated;

@@ -79,3 +79,4 @@ ShowResult(item);
 | [`RequestSave`](/guide/user-data/request-save) | 대기 없이 저장 요청 |
 | [`OnSaveStatusChanged`](/guide/user-data/save-status) | 저장 실패와 복구 알림 |
 | [`DeleteUserSaveAsync`](/guide/user-data/delete) | 내 세이브 행 삭제 |
+| [`CopyUserSaveFromAsync`](/guide/user-data/copy) | 다른 플레이어의 데이터를 내 계정에 덮어쓰기 |

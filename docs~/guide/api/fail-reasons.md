@@ -142,6 +142,7 @@ bool Handle(SupabaseResult result)
 | `WithdrawalDeleted` | 계정이 탈퇴 처리되어 재로그인이 필요합니다 |
 | `WithdrawalGateBlocked` | 탈퇴 예약 게이트에 의해 로그인이 차단되었습니다 |
 | `WithdrawalCancelTokenEmpty` | 탈퇴 취소 토큰이 비어있습니다 |
+| `WithdrawalCancelTokenExpired` | 탈퇴 취소 토큰의 유효 시간이 지났습니다. 다시 로그인하면 새 토큰을 받습니다 |
 | `WithdrawalCancelJwtVerifyMustBeOff` | 서버 설정 문제로 취소 요청이 거절됐습니다. 게임 코드로는 고칠 수 없으니 SDK 제공 측에 알려 주세요 |
 | `WithdrawalCancelIssueFailed` | 탈퇴 취소 토큰 발급에 실패했습니다 |
 | `WithdrawalDeletedRecreateFailed` | 탈퇴 계정 재가입에 실패했습니다 |
@@ -155,6 +156,7 @@ bool Handle(SupabaseResult result)
 | `SelectColumnsEmpty` | SELECT 컬럼이 지정되지 않았습니다 |
 | `UserSaveNotReady` | 세이브 클래스가 아직 초기화되지 않았습니다. 로그인·로드 전에 호출하면 이렇게 됩니다 |
 | `UserSaveNoChanges` | 변경된 값이 없어 전송을 건너뛰었습니다. 오류가 아니라 보낼 것이 없었다는 뜻입니다 |
+| `UserSaveCopyNotAllowed` | 데이터 복사 권한이 없는 계정입니다. 운영 콘솔의 테스트 플레이어에서 권한을 켜세요 |
 | `UserSaveSerializeFailed` | 세이브 값을 전송 형식으로 변환하지 못했습니다. 직렬화할 수 없는 타입이 섞이면 이렇게 됩니다 |
 | `UserSaveFlushFailed` | 서버가 전송을 거부했거나 네트워크 오류입니다. 원문은 `ErrorCode`에 있습니다 |
 | `TableNameEmpty` | 유저 데이터 테이블 이름이 지정되지 않았습니다 |
@@ -247,8 +249,8 @@ bool Handle(SupabaseResult result)
 
 | Reason | 설명 |
 |--------|------|
-| `PlayerTargetRequired` | 차단·신고 대상 계정이 지정되지 않았습니다 |
-| `PlayerTargetSelf` | 자기 자신을 차단·신고하려 했습니다 |
+| `PlayerTargetRequired` | 대상 플레이어가 지정되지 않았습니다 |
+| `PlayerTargetSelf` | 자기 자신을 대상으로 지정했습니다 |
 | `PlayerNotFound` | 대상 계정이 없습니다. 탈퇴한 플레이어일 수 있습니다 |
 | `PlayerBlocked` | 내가 차단한 플레이어라 친구 요청·초대를 할 수 없습니다 |
 | `BlockedByPlayer` | 상대가 나를 차단해 친구 요청·초대를 할 수 없습니다 |

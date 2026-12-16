@@ -301,6 +301,17 @@ namespace TrueBase.Unity
                 ? UserSave.DeleteAsync()
                 : Task.FromResult(SupabaseResult.Fail(SupabaseErrorCode.UserSaveNotReady));
 
+        /// <summary>
+        /// 다른 플레이어의 저장 데이터를 내 계정에 덮어씁니다(시험용). 그 플레이어의 데이터는 바뀌지 않습니다.
+        /// <para>운영 콘솔에서 데이터 복사 권한을 켠 테스트 플레이어만 쓸 수 있고, 아니면 <see cref="SupabaseReason.UserSaveCopyNotAllowed"/>로 실패합니다.</para>
+        /// <para>성공하면 다음 <see cref="LoadUserSaveAsync"/>까지 저장이 멈춥니다. 타이틀로 돌아가 다시 로드하세요.</para>
+        /// </summary>
+        /// <param name="playerId">유저 ID 또는 계정 ID. 운영 콘솔의 플레이어 화면에서 확인합니다.</param>
+        public static Task<SupabaseResult> CopyUserSaveFromAsync(string playerId) =>
+            UserSave != null
+                ? UserSave.CopyFromAsync(playerId)
+                : Task.FromResult(SupabaseResult.Fail(SupabaseErrorCode.UserSaveNotReady));
+
         /// <inheritdoc cref="SupabaseSDK.TryGetPublicNameAsync(string)"/>
         public static Task<SupabaseResult<string>> GetPublicNameAsync(string userId) =>
             SupabaseSDK.TryGetPublicNameAsync(userId);

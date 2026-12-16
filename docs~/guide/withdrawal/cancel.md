@@ -42,6 +42,7 @@ var cancel = await Supabase.RedeemWithdrawalCancelAsync();   // 저장된 토큰
 | Reason | 설명 |
 |--------|------|
 | `SupabaseReason.WithdrawalCancelTokenEmpty` | 저장된 취소 토큰이 없습니다 |
+| `SupabaseReason.WithdrawalCancelTokenExpired` | 취소 토큰의 유효 시간 15분이 지났습니다. 다시 로그인하면 새 토큰을 받습니다 |
 | `SupabaseReason.WithdrawalCancelJwtVerifyMustBeOff` | 서버 설정 문제로 취소 요청이 거절됐습니다. 게임 코드로는 고칠 수 없습니다 |
 
 **실사용 예시**
@@ -53,9 +54,9 @@ public async void OnClickCancelWithdrawal()
 {
     // _cancelToken 은 막힌 로그인 결과의 WithdrawalCancelToken 입니다
     var result = await Supabase.RedeemWithdrawalCancelAsync(_cancelToken);
-    if (result.Reason == SupabaseReason.WithdrawalCancelTokenEmpty)
+    if (result.Reason is SupabaseReason.WithdrawalCancelTokenEmpty or SupabaseReason.WithdrawalCancelTokenExpired)
     {
-        ShowToast("취소 정보가 없습니다. 다시 로그인해 주세요");
+        ShowToast("취소할 수 있는 시간이 지났습니다. 다시 로그인해 주세요");
         return;
     }
     if (!result.IsSuccess) { ShowToast("탈퇴를 취소하지 못했습니다"); return; }

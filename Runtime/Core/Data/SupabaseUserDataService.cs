@@ -423,6 +423,30 @@ namespace TrueBase.Core.Data
             return SupabaseResult<string>.Success(string.IsNullOrEmpty(value) || value == "null" ? null : value);
         }
 
+        /// <summary>
+        /// 다른 플레이어의 저장 데이터를 내 계정에 덮어씁니다. 테스트 플레이어의 데이터 복사 권한이 있어야 합니다.
+        /// DB RPC: <c>ts_user_data_copy_from(p_player)</c>.
+        /// </summary>
+        /// <param name="accessToken">현재 로그인 세션의 액세스 토큰. 필수.</param>
+        /// <param name="playerId">유저 ID 또는 계정 ID.</param>
+        public async Task<SupabaseResult> CopyFromAsync(string accessToken, string playerId)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken))
+                return SupabaseResult.Fail(SupabaseErrorCode.AccessTokenEmpty);
+
+            var r = await SupabaseRestHelpers.CallRpcAsync(
+                _httpClient, _supabaseUrl, _publishableKey, accessToken,
+                "ts_user_data_copy_from",
+                _jsonSerializer.ToJson(new CopyFromBody { p_player = playerId }));
+            return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
+        }
+
+        [Serializable]
+        private sealed class CopyFromBody
+        {
+            public string p_player;
+        }
+
         [Serializable]
         private sealed class EnsureMyRowBody
         {

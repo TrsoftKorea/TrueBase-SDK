@@ -34,7 +34,7 @@ public static class TrueBaseNanoo
     // ── 이벤트 ───────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 로그인 중 탈퇴 예약 계정이 감지되면 발생합니다. 취소 UI를 띄우고
+    /// 탈퇴 예약 계정이라 로그인이 막히면, 취소할 준비가 끝난 뒤 로그인 결과가 돌아오기 직전에 발생합니다. 취소 UI를 띄우고
     /// <see cref="Supabase.RedeemWithdrawalCancelAsync"/>를 호출하세요 — 그 하나로
     /// PlayNANOO 복구까지 함께 처리됩니다.
     /// <para><b>정적 이벤트라 씬을 다시 열어도 구독이 남습니다.</b> 같은 대상을 두 번 구독하지
@@ -42,7 +42,7 @@ public static class TrueBaseNanoo
     /// </summary>
     public static event Action OnWithdrawalPending;
 
-    // 로그인 콜백 안에서 부른다. 구독자가 예외를 던지면(해제 안 된 구독자가 파괴된 UI 를 만지는 등) 로그인
+    // 로그인 흐름 안에서 부른다. 구독자가 예외를 던지면(해제 안 된 구독자가 파괴된 UI 를 만지는 등) 로그인
     // 결과 확정이 건너뛰어져 로그인이 영영 돌아오지 않으므로, 여기서 삼키고 남긴다.
     internal static void RaiseWithdrawalPending()
     {

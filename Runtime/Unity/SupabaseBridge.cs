@@ -47,6 +47,17 @@ namespace TrueBase.Unity
         /// <inheritdoc cref="SupabaseSDK.GetWithdrawalDelayDaysAsync"/>
         public static Task<SupabaseResult<int>> GetWithdrawalDelayDaysAsync() => SupabaseSDK.GetWithdrawalDelayDaysAsync();
 
+        /// <inheritdoc cref="SupabaseSDK.ScheduleNanooWithdrawalAsync"/>
+        public static Task<SupabaseResult> ScheduleNanooWithdrawalAsync(string accountId, DateTimeOffset? scheduledAt) =>
+            SupabaseSDK.ScheduleNanooWithdrawalAsync(accountId, scheduledAt);
+
+        /// <inheritdoc cref="SupabaseSDK.StopSignInForNanooWithdrawal"/>
+        public static SupabaseResult StopSignInForNanooWithdrawal(DateTimeOffset? scheduledAt, Func<Task<SupabaseResult>> cancel) =>
+            SupabaseSDK.StopSignInForNanooWithdrawal(scheduledAt, cancel);
+
+        /// <inheritdoc cref="SupabaseSDK.ClearNanooWithdrawalStop"/>
+        public static void ClearNanooWithdrawalStop() => SupabaseSDK.ClearNanooWithdrawalStop();
+
         /// <inheritdoc cref="SupabaseSDK.RegisterNanooAppleAndroidIdToken"/>
         public static void RegisterNanooAppleAndroidIdToken(Func<Task<SupabaseResult<string>>> provider) =>
             SupabaseSDK.RegisterNanooAppleAndroidIdToken(provider);

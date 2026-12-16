@@ -207,6 +207,9 @@ namespace TrueBase.Core.Common
         /// <summary>탈퇴 취소 토큰이 비어있습니다.</summary>
         public const string WithdrawalCancelTokenEmpty = "withdrawal_cancel_token_empty";
 
+        /// <summary>탈퇴 취소 토큰의 유효 시간이 지났거나 토큰이 올바르지 않습니다. 다시 로그인하면 새 토큰을 받습니다.</summary>
+        public const string WithdrawalCancelTokenExpired = "cancel_token_invalid_or_expired";
+
         /// <summary>탈퇴 취소 재사용 검증을 위해 Supabase JWT 검증 설정이 꺼져 있어야 합니다.</summary>
         public const string WithdrawalCancelJwtVerifyMustBeOff = "withdrawal_cancel_redeem_verify_jwt_must_be_off";
 
@@ -251,6 +254,9 @@ namespace TrueBase.Core.Common
 
         /// <summary>변경된 값이 없어 저장을 건너뛰었습니다. 오류가 아니라 "보낼 것이 없었다"는 뜻입니다.</summary>
         public const string UserSaveNoChanges = "user_save_no_changes";
+
+        /// <summary>데이터 복사 권한이 없는 계정입니다. 운영 콘솔의 테스트 플레이어에서 권한을 켜야 합니다.</summary>
+        public const string UserSaveCopyNotAllowed = "user_save_copy_not_allowed";
 
         /// <summary>우편 아이템 핸들러가 null이거나 키가 비어 있습니다. 일괄 등록이면 목록이 비었거나, 키가 같은 줄이 있습니다.</summary>
         public const string MailItemHandlerInvalid = "mail_item_handler_invalid";
@@ -468,10 +474,10 @@ namespace TrueBase.Core.Common
         /// <summary>친구 제한값 설정 행이 없습니다. DB 설치가 깨진 상태입니다.</summary>
         public const string FriendSettingsMissing = "friend_settings_missing";
 
-        /// <summary>차단·신고 대상 계정이 지정되지 않았습니다.</summary>
+        /// <summary>대상 플레이어가 지정되지 않았습니다.</summary>
         public const string PlayerTargetRequired = "player_target_required";
 
-        /// <summary>자기 자신을 차단·신고하려 했습니다.</summary>
+        /// <summary>자기 자신을 대상으로 지정했습니다.</summary>
         public const string PlayerTargetSelf = "player_target_self";
 
         /// <summary>대상 계정이 없습니다. 탈퇴한 플레이어일 수 있습니다.</summary>

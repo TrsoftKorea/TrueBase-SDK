@@ -85,6 +85,8 @@ namespace TrueBase.Unity
         private            int    _resetCount;                          // 로컬을 비운 횟수. 보내거나 읽는 사이 로그아웃·계정 교체·삭제가 있었는지 가른다
         private            int    _sendsInFlight;                       // 응답을 기다리는 저장 수. 삭제가 이걸 기다린 뒤 나간다
         private            int    _sendsStarted;                        // 지금까지 내보낸 저장 수. 서버 지급 응답 사이에 저장이 나갔는지 가른다
+        private            int    _copiesInFlight;                      // 다른 플레이어 데이터 덮어쓰기 응답을 기다리는 수. 그동안 저장을 멈춘다
+        private            string _copiedAccount;                       // 덮어쓴 뒤 아직 진행이 저장되지 않은 계정. 기기에도 적어 둔다 — PlayNANOO 동기화가 본다
         protected readonly string _syncKey;
         protected readonly string LogTag;
 
@@ -214,6 +216,8 @@ namespace TrueBase.Unity
             // 최초 로드 완료 전에는 저장하지 않는다. 로드 전에 지정한 초기값(fallback)이
             // 서버 데이터를 확인하기도 전에 auto-flush로 조기 저장되는 것을 막는다.
             if (!_hasLoadedOnce) return false;
+            // 덮어쓰는 동안 저장이 나가면 방금 받은 데이터에 옛 값이 섞인다.
+            if (_copiesInFlight > 0) return false;
             if (_isDirty) return true;
             if (!_hasReferenceColumns) return false;
 
@@ -273,6 +277,9 @@ namespace TrueBase.Unity
             }
 
             CommitSynced(snapshot);
+            // 덮어쓴 데이터 위에서 진행이 저장됐다 — 이제 어느 쪽이 최신인지 비교 칸으로 가를 수 있다.
+            if (_copiedAccount != null)
+                ClearCopiedMark(_copiedAccount);
             return SupabaseResult.Ok;
         }
 
@@ -295,7 +302,18 @@ namespace TrueBase.Unity
         {
             _reopenAfterDelete = false;
             _newUserAfterDeleteAccount = null;
+            _copiedAccount = null;
             ResetLocalState();
+        }
+
+        private string CopiedKey(string accountId)
+            => $"TrueBase.UserSave.Copied.{_syncKey}.{accountId}";
+
+        private void ClearCopiedMark(string accountId)
+        {
+            _copiedAccount = null;
+            PlayerPrefs.DeleteKey(CopiedKey(accountId));
+            PlayerPrefs.Save();
         }
 
         private string NewUserAfterDeleteKey(string accountId)
@@ -355,6 +373,14 @@ namespace TrueBase.Unity
             var reset = await SupabaseSDK.TryGetUserDataPendingResetAsync();
             if (!reset.IsSuccess) return (false, false, DateTimeOffset.MinValue);
             if (reset.Data != null) return (true, true, DateTimeOffset.MaxValue);
+
+            // 다른 플레이어 데이터로 덮어쓴 뒤 첫 동기화다. 비교 칸이 그 플레이어의 옛 시각이라, 비교하면 나누에 남은 내 데이터가 이겨 덮어쓰기가 사라진다.
+            var copiedAccount = SupabaseSDK.CurrentAccountId;
+            if (!string.IsNullOrEmpty(copiedAccount) && PlayerPrefs.HasKey(CopiedKey(copiedAccount)))
+            {
+                _copiedAccount = copiedAccount;
+                return (true, true, DateTimeOffset.MaxValue);
+            }
 
             var map = GetNanooMap();
             if (map != null && map.HasCompareBy)
@@ -646,7 +672,7 @@ namespace TrueBase.Unity
         {
             EnsureRegistered();
 
-            if (!_hasLoadedOnce)
+            if (!_hasLoadedOnce || _copiesInFlight > 0)
                 return SupabaseResult.Fail(SupabaseErrorCode.UserSaveNotReady);
 
             if (!HasFreshDirty() && _sendsInFlight == 0)
@@ -668,7 +694,7 @@ namespace TrueBase.Unity
         {
             EnsureRegistered();
 
-            if (!_hasLoadedOnce)
+            if (!_hasLoadedOnce || _copiesInFlight > 0)
                 return SupabaseSaveResult.Fail(SupabaseErrorCode.UserSaveNotReady);
 
             // 보내는 중이면 변경 표시가 내려가 있어도 저장이 끝난 것이 아니다. 그 전송이 실패하면 변경이 되살아나므로 결과를 기다린다.
@@ -934,6 +960,69 @@ namespace TrueBase.Unity
             MarkNewUserAfterDelete();
 
             return SupabaseResult.Ok;
+        }
+
+        /// <summary>
+        /// 다른 플레이어의 저장 데이터를 내 계정에 덮어씁니다(시험용). 운영 콘솔에서 데이터 복사 권한을 켠 테스트 플레이어만 쓸 수 있습니다.
+        /// <para>성공하면 다음 <see cref="LoadAsync"/>까지 저장이 멈춥니다. <see cref="CurrentRow"/>에는 덮어쓰기 전 값이 남아 있으므로 타이틀로 돌아가 다시 로드하세요.
+        /// 실패하면 하던 저장이 그대로 이어집니다.</para>
+        /// </summary>
+        /// <param name="playerId">유저 ID 또는 계정 ID.</param>
+        public async Task<SupabaseResult> CopyFromAsync(string playerId)
+        {
+            EnsureRegistered();
+
+            if (string.IsNullOrWhiteSpace(playerId))
+                return SupabaseResult.Fail(SupabaseErrorCode.PlayerTargetRequired);
+
+            var resetCount = _resetCount;
+            _copiesInFlight++;
+            try
+            {
+                // 이미 나간 저장이 덮어쓰기보다 늦게 도착하면 옛 값이 섞인다. 끝나지 않으면 덮어쓰지 않는다.
+                var waited = System.Diagnostics.Stopwatch.StartNew();
+                while (_sendsInFlight > 0)
+                {
+                    if (waited.ElapsedMilliseconds >= DeleteWaitForSendsMs)
+                        return SupabaseResult.Fail(SupabaseErrorCode.UserSaveTimeout);
+                    await Task.Delay(16);
+                }
+
+                // 기다리는 사이 로그아웃·계정 교체가 있었다. 지금 보내면 다른 계정이 덮어써진다.
+                if (resetCount != _resetCount)
+                    return SupabaseResult.Fail(SupabaseErrorCode.UserSaveNotReady);
+
+                var accountId = SupabaseSDK.CurrentAccountId;
+                var r = await SupabaseSDK.TryCopyUserDataFromAsync(playerId.Trim());
+                if (!r.IsSuccess)
+                    return r;
+
+                // 서버 데이터는 이미 바뀌었으므로, 그사이 계정이 바뀌었어도 덮어쓴 계정의 표시는 남긴다.
+                if (!string.IsNullOrEmpty(accountId))
+                {
+                    ClearNewUserAfterDelete(accountId);
+                    if (SupabaseSDK._nanooResetStorage != null)
+                    {
+                        PlayerPrefs.SetInt(CopiedKey(accountId), 1);
+                        PlayerPrefs.Save();
+                    }
+                }
+
+                if (resetCount != _resetCount)
+                    return SupabaseResult.Ok;
+
+                // 값은 비우지 않는다 — 타이틀로 돌아가기 전까지 화면이 쓰고 있다. 저장만 닫고 다음 로드가 새 값으로 채운다.
+                _resetCount++;
+                _hasLoadedOnce = false;
+                _reopenAfterDelete = false;
+                _newUserCarriedForAccount = null;
+                _copiedAccount = SupabaseSDK._nanooResetStorage != null ? accountId : null;
+                return SupabaseResult.Ok;
+            }
+            finally
+            {
+                _copiesInFlight--;
+            }
         }
 
         // 로드 도중 자동 저장이 아직 닫혀 있을 때만 부른다. 레지스트리를 거치지 않아 다른 때 부르면 자동 저장과 겹쳐 나간다.

@@ -67,6 +67,16 @@ namespace TrueBase.Unity
             return await _userDataService.GetPendingResetAsync(accessToken);
         }
 
+        /// <summary>다른 플레이어의 저장 데이터를 내 계정에 덮어씁니다. <paramref name="playerId"/>는 유저 ID 또는 계정 ID입니다.</summary>
+        public async Task<SupabaseResult> CopyFromAsync(string playerId)
+        {
+            var accessToken = _sessionGetter?.Invoke()?.AccessToken;
+            if (string.IsNullOrWhiteSpace(accessToken))
+                return SupabaseResult.Fail("auth_not_signed_in");
+
+            return await _userDataService.CopyFromAsync(accessToken, playerId);
+        }
+
         /// <summary>
         /// 변경된 값만 부분 저장(PATCH)합니다. <paramref name="tableName"/>은 대상 테이블을 명시합니다.
         /// </summary>

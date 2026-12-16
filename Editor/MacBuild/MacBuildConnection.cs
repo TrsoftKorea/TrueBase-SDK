@@ -49,7 +49,7 @@ namespace TrueBase.Editor.MacBuild
         {
             if (!MacBuildSettings.IsConfigured)
             {
-                EditorUtility.DisplayDialog("iOS 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
+                EditorUtility.DisplayDialog("맥에서 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
                 return;
             }
 
@@ -60,7 +60,7 @@ namespace TrueBase.Editor.MacBuild
             }
             catch (MacBuildException e)
             {
-                EditorUtility.DisplayDialog("iOS 빌드", e.Message, "확인");
+                EditorUtility.DisplayDialog("맥에서 빌드", e.Message, "확인");
                 return;
             }
 
