@@ -6,6 +6,7 @@
 //     구성원에게 passwords.reset 으로 임시 비밀번호를 준다. 비밀번호는 본인이 passwords.change 로 정한다 — 마스터는
 //     실제 비밀번호를 모른다. 비밀번호는 여기 한 곳에만 있다.
 //   - 각 프로젝트의 admin-api: 운영자가 보낸 초대 표를 verify 로 확인한다(새 프로젝트 만들기·운영자 추가·비밀번호 로그인).
+//   - 유니티 에디터: 맥 빌드 연결 값을 macBuild.forEditor 로 받는다. 마스터가 macBuild.get·set·clear 로 정한다.
 // 표는 이 저장소만 서명·확인한다(HS256, 비밀값은 처음 요청 때 D1 에 만든다) — 프로젝트들은 비밀값을 갖지 않는다.
 // 쿠키를 쓰지 않고 모든 요청이 구글 토큰·초대 표를 직접 싣기 때문에 다른 주소에서 불러도 된다(로컬에서 띄운 콘솔로 시험할 때).
 //
@@ -16,6 +17,7 @@ import {
   CORS, HubError, ensureSchema, fromB64url, isInvited, issueToken, json, masters, verifyToken,
   type Ctx, type D1Database, type Env,
 } from '../lib/core'
+import { clearMacBuild, getMacBuild, macBuildForEditor, setMacBuild } from '../lib/macBuild'
 import { listGrants, revokeGrant } from '../lib/oauth'
 
 type Params = Record<string, unknown>
@@ -286,6 +288,10 @@ async function handle(env: Env, action: string, params: Params, bearer: string, 
       return results
     }
 
+    // 유니티 「맥에서 빌드」가 맥 연결 값을 받는다. 여기 로그인이 아니라 그 프로젝트의 생성기 토큰으로 확인한다.
+    case 'macBuild.forEditor':
+      return macBuildForEditor(db, str(params, 'projectUrl'), bearer)
+
     // 내 AI 연결(콘솔 「설정 › AI 연결」). 자기 연결만 보고 끊는다.
     case 'ai.connections.list':
     case 'ai.connections.revoke': {
@@ -355,6 +361,14 @@ async function handle(env: Env, action: string, params: Params, bearer: string, 
       ])
       return null
     }
+
+    // 맥 빌드 연결 값(맥 한 대를 모든 프로젝트가 함께 쓴다). 안 넣었으면 null.
+    case 'macBuild.get':
+      return getMacBuild(db)
+    case 'macBuild.set':
+      return setMacBuild(db, params, caller)
+    case 'macBuild.clear':
+      return clearMacBuild(db)
 
     default:
       throw new HubError(`알 수 없는 action: ${action}`, 400)

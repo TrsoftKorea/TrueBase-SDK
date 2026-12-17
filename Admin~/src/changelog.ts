@@ -17,6 +17,12 @@ export const itemImage = (i: ChangelogItem) => (typeof i === 'string' ? null : `
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: '2026-12-17',
+    items: [
+      { text: '마스터가 여는 트루베이스 설정에 「맥 빌드」가 생겼습니다. 맥의 주소와 계정을 한 번 넣으면, 이 기능이 들어간 SDK를 쓰는 유니티의 「맥에서 빌드」가 이 값을 받아 와 PC마다 따로 넣지 않아도 됩니다.', image: '2026-12-17-mac-build' },
+    ],
+  },
+  {
     date: '2026-12-16',
     items: [
       { text: '설정 › 일반의 「메뉴」에서 이 프로젝트에 안 쓰는 메뉴를 숨길 수 있습니다. 기능과 데이터는 그대로이고, 다른 화면의 링크나 주소로 열 수 있습니다. 신고·문의처럼 빨간 숫자가 뜬 메뉴는 숨겨도 그동안 보입니다.', image: '2026-12-16-menus' },

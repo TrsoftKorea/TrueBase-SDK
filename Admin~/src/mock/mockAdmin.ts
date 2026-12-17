@@ -1,6 +1,7 @@
 // 가짜 데이터 모드 — 서버 대신 콘솔 요청에 답한다. 화면 모양을 확인하는 용도라 숫자는 그럴듯하게만 만든다.
 // 일반 빌드에는 들어가지 않는다(lib/api 가 __MOCK__ 일 때만 이 파일을 불러온다).
 // 새 화면을 가짜 데이터로 보려면 HANDLERS 에 그 화면의 action 을 더한다. 없는 action 은 빈 목록으로 답한다.
+import { DEFAULT_MAC_COMMAND, macBuildProblem, type MacBuildValue } from '../lib/macBuild'
 import type { ProjectTarget } from '../lib/projectTarget'
 import { UNNAMED_PROJECT } from '../lib/unnamedProject'
 import { DATA_FIELD_DESCRIPTION_MAX, LINE_BREAK, REMOTE_FIELD_DESCRIPTION_MAX } from '../lib/fieldDescription'
@@ -798,6 +799,11 @@ const SAVE_VALUES: Record<string, unknown> = { gold: 5200, level: 12, title_name
 const SAVE_DEFAULTS: Record<string, unknown> = { gold: 0, level: 1, title_name: '', inventory: null }
 const resetAccounts = new Set<string>()
 
+// 맥 빌드 연결 값(저장소에 한 벌). 새로고침하면 처음 값.
+let mockMacBuild: (MacBuildValue & { updatedAt: string; updatedBy: string }) | null = {
+  host: '192.168.0.10', user: 'builder', command: DEFAULT_MAC_COMMAND, updatedAt: addDays(kstToday(), -1) + 'T16:20:00+09:00', updatedBy: MOCK_EMAIL,
+}
+
 let mockAiConnections = [
   { id: 'g1', client_name: 'Claude', created_at: addDays(kstToday(), -3) + 'T14:20:00+09:00', last_used_at: addDays(kstToday(), 0) + 'T10:05:00+09:00' },
   { id: 'g2', client_name: 'Claude Code', created_at: addDays(kstToday(), -1) + 'T09:00:00+09:00', last_used_at: null as string | null },
@@ -1181,6 +1187,17 @@ const HANDLERS: Record<string, Handler> = {
     mockInvites = mockInvites.filter((i) => i.email !== p['email'])
     return null
   },
+  'hub.macBuild.get': () => mockMacBuild,
+  'hub.macBuild.set': (_t, p) => {
+    const v: MacBuildValue = { host: String(p['host'] ?? ''), user: String(p['user'] ?? ''), command: String(p['command'] ?? '') }
+    for (const f of ['host', 'user', 'command'] as const) {
+      const problem = macBuildProblem(f, v[f])
+      if (problem) throw new Error(problem)
+    }
+    mockMacBuild = { ...v, updatedAt: new Date().toISOString(), updatedBy: MOCK_EMAIL }
+    return mockMacBuild
+  },
+  'hub.macBuild.clear': () => { mockMacBuild = null; return null },
   // AI 연결 — 내 연결 목록·끊기.
   'hub.ai.connections.list': () => mockAiConnections,
   'hub.ai.connections.revoke': (_t, p) => {

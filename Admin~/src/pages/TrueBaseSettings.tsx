@@ -17,6 +17,7 @@ import { EditDialog } from '../components/ui/EditDialog'
 import { Button } from '../components/ui/Button'
 import { inputCls } from '../components/ui/Input'
 import { formatDateTime } from '../components/ui/format'
+import MacBuildCard from './MacBuildCard'
 import { KeyGuideToggle, MANAGEMENT_KEY, type StoreKeyStatus } from './Settings'
 
 /**
@@ -27,6 +28,7 @@ import { KeyGuideToggle, MANAGEMENT_KEY, type StoreKeyStatus } from './Settings'
  *    모른다 — 비밀번호는 프로젝트가 아니라 사람에 붙어 모든 프로젝트에 같이 쓰인다.
  *  - 관리 열쇠: 프로젝트마다 Supabase 로그인 설정을 바꾸는 열쇠. 운영자는 열쇠를 만들지도 보지도 않는다 — 대기 프로젝트를
  *    준비할 때 마스터가 넣어 두면, 운영자가 서비스 연결에 넣은 로그인 값이 저절로 Supabase 에 들어간다.
+ *  - 맥 빌드: 유니티 「맥에서 빌드」가 접속할 맥(MacBuildCard). 에디터가 생성기 토큰으로 받아 간다.
  */
 
 type Invite = {
@@ -93,6 +95,7 @@ export default function TrueBaseSettings({ onBack, onUnauthenticated }: { onBack
         <ErrorBanner message={error} onDismiss={() => setError('')} />
         <InvitesCard report={report} />
         <KeysCard report={report} />
+        <MacBuildCard report={report} />
       </div>
     </div>
   )
@@ -174,7 +177,7 @@ function InvitesCard({ report }: { report: (e: unknown, fallback: string) => voi
       />
 
       <div>
-        <div className="grid grid-cols-[1.5fr_1fr_auto] gap-2 items-end">
+        <div className="grid gap-2 sm:grid-cols-[1.5fr_1fr_auto] sm:items-end">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-neutral-500">이메일</span>
             <input

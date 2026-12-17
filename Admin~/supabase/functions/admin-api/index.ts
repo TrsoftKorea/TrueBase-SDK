@@ -379,10 +379,10 @@ async function issueSessionToken(db: SupabaseClient, email: string, hubToken?: s
 
 /**
  * 에디터 클래스 생성기용 열쇠. 운영자가 콘솔에서 발급해 유니티에 넣는다 — 프로젝트 Secret key 를 내주지 않으려고 둔다.
- * GENERATOR_ACTIONS(테이블 구조·원격 설정 읽기)만 통하고, 요청마다 발급한 사람이 아직 운영자인지 본다(빼면 바로 막힌다).
+ * GENERATOR_ACTIONS(테이블 구조·원격 설정 읽기, 토큰 확인)만 통하고, 요청마다 발급한 사람이 아직 운영자인지 본다(빼면 바로 막힌다).
  */
 const GENERATOR_TOKEN_TTL = "365d";
-const GENERATOR_ACTIONS = new Set(["generator.getOpenApi", "generator.getRemoteConfig"]);
+const GENERATOR_ACTIONS = new Set(["generator.getOpenApi", "generator.getRemoteConfig", "generator.verify"]);
 
 async function issueGeneratorToken(db: SupabaseClient, email: string): Promise<{ token: string; expiresAt: string }> {
   const key = await sessionKey(db);
@@ -949,7 +949,7 @@ const hubVerify = (token: string) =>
 // 조회 요청 이름. 여기 안 걸리는 action 은 전부 변경으로 보고 기록한다 — 새 조회를 추가하면서
 // 이름을 이 꼴로 안 지으면 기록이 늘 뿐 빠지지는 않는 쪽으로 틀리게 해 둔다.
 const READ_ACTION =
-  /^session\.me$|\.(list|get[A-Z]\w*|columns|usage|profile|banInfo|logs|channels|messages|mutes|overview|settingsGet|codes|scores|searchPlayers|stats|player|coupons|get)$/;
+  /^session\.me$|^generator\.verify$|\.(list|get[A-Z]\w*|columns|usage|profile|banInfo|logs|channels|messages|mutes|overview|settingsGet|codes|scores|searchPlayers|stats|player|coupons|get)$/;
 
 const SECRET_PARAM = /password|secret|token/i;
 
@@ -2290,6 +2290,10 @@ async function handleAction(
         if (error) throw new Error(error.message);
         return json({ ok: true, data: { rows: data ?? [] } });
       }
+
+      // 트루베이스 저장소(hub)가 에디터의 생성기 토큰을 여기 물어 확인한다(맥 빌드 연결 값). 여기까지 왔으면 유효한 것이다.
+      case "generator.verify":
+        return json({ ok: true, data: { email } });
 
       case "settings.setConsoleIdentity": {
         const { data, error } = await db.rpc("ts_admin_console_identity_update", {

@@ -329,6 +329,9 @@ export const AI_ACTION_PARAMS: Record<string, { params: Record<string, string>; 
   "generator.getRemoteConfig": {
     "params": {}
   },
+  "generator.verify": {
+    "params": {}
+  },
   "jobs.list": {
     "params": {}
   },

@@ -96,6 +96,7 @@ export const AI_READ_EXCLUDED: Record<string, string> = {
   'project.getConnection': '프로젝트 주소와 공개 키(연결 정보)',
   'generator.getOpenApi': '클래스 생성기 전용 — 생성기 열쇠로만 쓰는 연결 정보',
   'generator.getRemoteConfig': '클래스 생성기 전용 — 생성기 열쇠로만 쓰는 연결 정보',
+  'generator.verify': '생성기 토큰 확인 — 트루베이스 저장소가 에디터 대신 묻는다',
   'settings.getStoreStatus': '서비스 연결 키(스토어·로그인·푸시)의 상태와 일부 값 — 비밀값은 빠지지만 연결 정보다',
 }
 

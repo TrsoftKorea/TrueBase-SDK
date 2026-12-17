@@ -21,6 +21,12 @@ const HELPERS = `
   window.__w = (ms) => new Promise((r) => setTimeout(r, ms));
   window.__btn = (t) => [...document.querySelectorAll('button, a')].find((b) => b.innerText.trim() === t);
   window.__card = (t) => [...document.querySelectorAll('.rounded-lg')].filter((c) => c.innerText.includes(t)).sort((a, b) => a.innerText.length - b.innerText.length)[0];
+  // 프로젝트 밖(목록·트루베이스 설정)에 있으면 들어간다 — 앞 그림이 밖에서 찍혔어도 다음 그림이 안에서 시작하게.
+  window.__enter = async () => {
+    if (document.querySelector('aside')) return;
+    __btn('프로젝트 목록')?.click(); await __w(600);
+    [...document.querySelectorAll('button')].find((b) => b.innerText.includes('마왕은')).click(); await __w(2000);
+  };
   window.__go = async (p, ms = 2200) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); await __w(ms); };
 `
 
@@ -46,6 +52,11 @@ const COVER_CHECK = `
  * 요소는 화면 안 글자로 찾는다 — 클래스가 바뀌어도 덜 깨지게.
  */
 const SHOTS = [
+  {
+    name: '2026-12-17-mac-build', go: '/',
+    setup: `document.querySelector('aside button[title="프로젝트 목록"]').click(); await __w(800); __btn('트루베이스 설정').click(); await __w(1500);`,
+    pick: `__card('맥 빌드 명령')`,
+  },
   {
     name: '2026-12-16-menus', go: '/settings?tab=general&sub=menus',
     setup: `for (const m of ['매치 로비', '채팅 관리']) document.querySelector('button[role=switch][aria-label="' + m + ' 보이기"]').click(); await __w(400);`,
@@ -227,16 +238,14 @@ try {
   await send('Page.enable')
   await send('Page.navigate', { url: BASE })
   await new Promise((r) => setTimeout(r, 2500))
-  await run(`${HELPERS}
-    __btn('가짜 데이터로 들어가기').click(); await __w(1500);
-    [...document.querySelectorAll('button')].find((b) => b.innerText.includes('마왕은')).click(); await __w(2000);`)
+  await run(`${HELPERS} __btn('가짜 데이터로 들어가기').click(); await __w(1500);`)
 
   fs.mkdirSync(OUT, { recursive: true })
   for (const s of shots) {
     try {
       // 다른 화면을 거쳐 연다 — 같은 주소로 바로 가면 화면이 새로 그려지지 않아 앞 그림에서 연 창과 그 뒤 막이 남는다
       // (2026-11-30 원격 설정 순서 그림이 필드 수정 창의 막에 덮여 어둡게 찍혔다).
-      await run(`${HELPERS} await __go('/changelog', 400); await __go(${JSON.stringify(s.go)}); ${s.setup ?? ''}`)
+      await run(`${HELPERS} await __enter(); await __go('/changelog', 400); await __go(${JSON.stringify(s.go)}); ${s.setup ?? ''}`)
       const rect = await run(`${HELPERS}
         const picked = [${s.pick}].flat().filter(Boolean);
         if (!picked.length) throw new Error('찍을 요소를 못 찾았습니다');

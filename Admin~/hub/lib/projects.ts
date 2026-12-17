@@ -20,14 +20,16 @@ export class AdminError extends Error {
   }
 }
 
-async function post<T>(url: string, action: string, params: Record<string, unknown>, token: string | null): Promise<T> {
+async function post<T>(
+  url: string, action: string, params: Record<string, unknown>, token: string | null, timeoutMs = CALL_TIMEOUT_MS,
+): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${url}/functions/v1/admin-api`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ action, params }),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch {
     throw new AdminError('프로젝트 서버에 연결하지 못했습니다.', 0)
@@ -68,6 +70,19 @@ export async function listProjects(env: Env, email: string): Promise<{ projects:
     }
   }))
   return { projects: rows.filter((r): r is Project => r !== null), skipped }
+}
+
+const sameUrl = (u: string) => u.trim().replace(/\/+$/, '').toLowerCase()
+
+/**
+ * 유니티가 보낸 생성기 토큰을 그 프로젝트 서버가 확인하게 한다. 목록에 있는 주소만 부른다 — 받은 주소를 그대로 부르면
+ * 이 서버가 아무 주소나 대신 불러 주게 된다.
+ */
+export async function verifyGeneratorToken(projectUrl: string, token: string): Promise<void> {
+  const p = ENTRIES.find((x) => sameUrl(x.url) === sameUrl(projectUrl))
+  if (!p) throw new AdminError('트루베이스에 없는 프로젝트 주소입니다.', 404)
+  if (!token) throw new AdminError('생성기 토큰이 필요합니다.', 401)
+  await post(p.url, 'generator.verify', {}, token, 15_000)
 }
 
 export function findProject(key: string): ProjectEntry {
