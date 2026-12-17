@@ -148,7 +148,10 @@ const isBanned = async (accountId: string) => (await bannedUntil(accountId)) !==
 async function accountEmail(accountId: string): Promise<string | null> {
   try {
     const { data } = await db.auth.admin.getUserById(accountId);
-    return data?.user?.email ?? null;
+    if (data?.user?.email) return data.user.email;
+    // 플레이나누 병행 게임은 이메일을 contact_email 로 옮겨 둔다(install.sql 5절 ts_auth_identity_email_split).
+    const moved = data?.user?.identities?.map((i) => i.identity_data?.contact_email).find((e) => typeof e === "string" && e);
+    return moved ?? null;
   } catch {
     return null;
   }

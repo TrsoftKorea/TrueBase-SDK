@@ -3572,6 +3572,103 @@ alter table public.apple_auth_tokens enable row level security;
 -- [의도적] 정책 없음 — service_role 전용.
 revoke all on public.apple_auth_tokens from public, anon, authenticated;
 
+-- ---------------------------------------------------------------------------
+-- 플레이나누 병행 게임 — 이메일이 같은 구글·애플 로그인을 따로 둔다
+-- ---------------------------------------------------------------------------
+-- 인증 서버는 확인된 이메일이 같으면 새 소셜 로그인을 기존 계정에 저절로 붙인다. 나누는 소셜마다 계정이 따로라, 붙으면 나누 계정 둘이
+-- Supabase 계정 하나를 써서 서로의 데이터를 덮는다. 끄는 설정이 없어, 인증 서버가 비교하는 두 칸(auth.identities·auth.users 의 이메일)을
+-- 비운다. 이메일은 identity_data 의 contact_email 로 옮겨 남긴다(고객센터 웹의 로그인 계정 표시).
+-- 이메일·비밀번호 계정은 이메일이 로그인 수단이라 건드리지 않는다. 병행이 아닌 게임(1절 playnanoo)은 아무것도 하지 않는다.
+create or replace function public.ts_auth_identity_email_split()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.provider not in ('email', 'phone') and nullif(new.identity_data ->> 'email', '') is not null
+     and coalesce((select playnanoo from public.game_settings where id = 1), false) then
+    new.identity_data := (new.identity_data - 'email') || jsonb_build_object('contact_email', new.identity_data ->> 'email');
+  end if;
+  return new;
+exception when others then
+  -- 여기서 실패해도 로그인은 막지 않는다.
+  raise warning 'ts_auth_identity_email_split: %', sqlerrm;
+  return new;
+end;
+$$;
+
+create or replace function public.ts_auth_user_email_split()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.email is not null and nullif(new.encrypted_password, '') is null
+     and coalesce(new.raw_app_meta_data ->> 'provider', '') not in ('email', 'phone')
+     and coalesce((select playnanoo from public.game_settings where id = 1), false) then
+    new.email := null;
+  end if;
+  return new;
+exception when others then
+  raise warning 'ts_auth_user_email_split: %', sqlerrm;
+  return new;
+end;
+$$;
+
+-- 이미 있는 계정의 이메일을 옮긴다. 비우는 일은 위 트리거가 한다. 다시 돌려도 안전하다.
+create or replace function public.ts_auth_email_split_apply()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not coalesce((select playnanoo from public.game_settings where id = 1), false) then
+    return;
+  end if;
+  update auth.identities set identity_data = identity_data where provider not in ('email', 'phone') and email is not null;
+  update auth.users set email = email where email is not null;
+end;
+$$;
+
+-- 운영 콘솔에서 플레이나누 병행을 켜는 순간 이미 있는 계정에도 적용한다. 꺼도 옮긴 이메일은 되돌리지 않는다 — 이미 갈라진 계정은 그대로 둔다.
+create or replace function public.ts_auth_email_split_on_setting()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.ts_auth_email_split_apply();
+  return null;
+end;
+$$;
+
+revoke all on function public.ts_auth_identity_email_split() from public, anon, authenticated;
+revoke all on function public.ts_auth_user_email_split() from public, anon, authenticated;
+revoke all on function public.ts_auth_email_split_apply() from public, anon, authenticated;
+revoke all on function public.ts_auth_email_split_on_setting() from public, anon, authenticated;
+
+drop trigger if exists trg_auth_identity_email_split on auth.identities;
+create trigger trg_auth_identity_email_split
+  before insert or update of identity_data on auth.identities
+  for each row execute function public.ts_auth_identity_email_split();
+
+drop trigger if exists trg_auth_user_email_split on auth.users;
+create trigger trg_auth_user_email_split
+  before insert or update of email on auth.users
+  for each row execute function public.ts_auth_user_email_split();
+
+drop trigger if exists trg_game_settings_email_split on public.game_settings;
+create trigger trg_game_settings_email_split
+  after update of playnanoo on public.game_settings
+  for each row when (new.playnanoo and not old.playnanoo)
+  execute function public.ts_auth_email_split_on_setting();
+
+select public.ts_auth_email_split_apply();
+
 
 -- #############################################################################
 -- 06. 우편함
