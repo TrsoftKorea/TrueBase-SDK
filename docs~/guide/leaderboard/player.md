@@ -23,7 +23,7 @@ if (result.IsSuccess)
 | 파라미터 | 설명 |
 |----------|------|
 | `TLeaderboard` | [클래스 생성기](/guide/leaderboard/columns#generate)로 만든 리더보드 타입 |
-| `accountId` | 조회할 계정. `null`이면 본인 (기본값: `null`) |
+| `accountId` | 조회할 [계정 ID](/guide/account/ids). `null`이면 본인 (기본값: `null`) |
 | `rotationCount` | 조회할 회차. `null`이면 현재 회차 (기본값: `null`) |
 
 **반환**
@@ -35,7 +35,7 @@ if (result.IsSuccess)
 | `Registered` | `bool` | 이 회차에 기록이 있는지. `false`면 아래 값은 비어 있음 |
 | `Rank` | `int` | 순위 |
 | `AccountId` | `string` | 계정 ID |
-| `UserId` | `string` | 플레이어 고유 ID |
+| `UserId` | `string` | 플레이어 ID |
 | `DisplayName` | `string` | 현재 닉네임 |
 | `Score` | `double` | 점수 |
 | `RotationCount` | `int` | 회차 |

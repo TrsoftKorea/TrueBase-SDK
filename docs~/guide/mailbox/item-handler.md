@@ -56,5 +56,13 @@ public async void OnClickClaim(string mailId)
 ```
 
 ::: info 지급 함수에서 오류가 나면
-지급 함수가 예외를 던지면 수령 결과가 `SupabaseReason.MailItemHandlerFailed` 실패로 돌아옵니다. 우편은 이미 받은 것으로 처리되고, 그 뒤 순서의 보상은 지급 함수에 넘어가지 않습니다. 등록한 함수도 서버가 더할 곳도 없는 키가 있으면 `SupabaseReason.MailItemHandlerMissing`으로 실패하고 우편은 받지 않은 채 남습니다. 운영 콘솔 **아이템 카탈로그**에서 지급 방식이 「자동 지급」으로 보이는 아이템이 서버가 지급하는 보상입니다.
+- **지급 함수가 예외를 던짐**
+
+  결과가 `SupabaseReason.MailItemHandlerFailed`로 실패합니다. 우편은 이미 받은 것으로 처리되고, 그 뒤 순서의 보상은 지급 함수에 넘어가지 않습니다.
+
+- **지급할 방법이 없는 보상**
+
+  등록한 함수도, 서버가 더할 곳도 없으면 `SupabaseReason.MailItemHandlerMissing`으로 실패합니다. 우편은 받지 않은 채 남습니다.
+
+운영 콘솔 **아이템 카탈로그**에서 지급 방식이 「자동 지급」으로 보이는 아이템은 서버가 지급합니다.
 :::

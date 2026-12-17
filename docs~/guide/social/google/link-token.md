@@ -4,13 +4,13 @@
 Task<SupabaseResult> Supabase.LinkGoogleToGuestWithIdTokenAsync(string idToken, string googleAccessToken = null)
 ```
 
-익명 세션에 Google 계정을 연동합니다. 다른 SDK로 이미 받은 ID 토큰을 직접 전달하며, 기존 익명 계정의 데이터가 그대로 이어집니다.
+게스트 계정에 Google 계정을 연동합니다. 다른 SDK로 이미 받은 ID 토큰을 직접 전달하며, 기존 게스트 계정의 데이터가 그대로 이어집니다.
 
 ```csharp
 var result = await Supabase.LinkGoogleToGuestWithIdTokenAsync(idToken);
 if (result.IsSuccess)
 {
-    // 연동 완료 — 기존 익명 계정 데이터 유지
+    // 연동 완료 — 기존 게스트 계정 데이터 유지
 }
 else
 {
@@ -29,9 +29,9 @@ else
 
 | Reason | 설명 |
 |--------|------|
-| `SupabaseReason.AnonymousRequired` | 이미 소셜 로그인 상태입니다. 익명 세션에서만 부를 수 있습니다 |
+| `SupabaseReason.AnonymousRequired` | 이미 소셜 로그인 상태입니다. 게스트로 로그인한 상태에서만 부를 수 있습니다 |
 | `SupabaseReason.GoogleIdTokenEmpty` | 넘긴 ID 토큰이 비어 있습니다 |
-| `SupabaseReason.AnonymousSessionTokenMissing` | 익명 세션 토큰이 없습니다. 다시 로그인해야 합니다 |
+| `SupabaseReason.AnonymousSessionTokenMissing` | 게스트 로그인 토큰이 없습니다. 다시 로그인해야 합니다 |
 | `SupabaseReason.GoogleLinkFailed` | Supabase 계정 연동에 실패했습니다 |
 | `SupabaseReason.IdentityAlreadyLinked` | 이 Google 계정은 이미 다른 게임 계정에 연결되어 있습니다 |
 | `SupabaseReason.IdTokenInvalid` | 인증 서버가 ID 토큰을 받지 않았습니다. 토큰이 깨졌거나 만료됐거나 Supabase에 등록한 클라이언트 ID용이 아닙니다 |
@@ -58,5 +58,5 @@ public async void OnGoogleCredential(string idToken)
 ```
 
 ::: warning
-익명 세션에서만 호출하세요.
+게스트로 로그인한 상태에서만 호출하세요.
 :::

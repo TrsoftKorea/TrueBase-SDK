@@ -17,7 +17,7 @@ if (result.IsSuccess)
 
 **반환**
 
-`.Data`는 코드 오름차순의 `LeaderboardTable` 목록입니다. 목록 응답에는 참여자 수와 등록 컬럼이 포함되지 않으므로, 그 값이 필요하면 [리더보드 조회](/guide/leaderboard/table)를 사용하세요.
+`.Data`는 코드 오름차순의 `LeaderboardTable` 목록입니다. 목록 응답에는 참여자 수와 등록한 필드가 포함되지 않으므로, 그 값이 필요하면 [리더보드 조회](/guide/leaderboard/table)를 사용하세요.
 
 **실사용 예시**
 

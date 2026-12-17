@@ -7,7 +7,7 @@ Task<SupabaseResult> Supabase.LinkAppleWithIdTokenAsync(
     string authorizationCode = null)
 ```
 
-이미 가진 Apple ID 토큰으로, 로그인된 계정(익명 포함)에 Apple 계정을 추가로 연동합니다. 일반적으로는 [Apple 추가 연동](/guide/social/apple/add)을 쓰세요.
+이미 가진 Apple ID 토큰으로, 로그인된 계정이나 게스트 계정에 Apple 계정을 추가로 연동합니다. 일반적으로는 [Apple 추가 연동](/guide/social/apple/add)을 쓰세요.
 
 ```csharp
 var result = await Supabase.LinkAppleWithIdTokenAsync(idToken, rawNonce, authorizationCode);

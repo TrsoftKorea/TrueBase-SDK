@@ -55,7 +55,7 @@
 | [`SetRowAsync`](/guide/leaderboard/set-player-data) | 본인 추가 데이터 수정 |
 | [`DeleteMyScoreAsync<T>`](/guide/leaderboard/delete-my-score) | 본인 기록 삭제 |
 
-리더보드는 코드 문자열이 아니라 생성한 타입으로 지정합니다. [리더보드 클래스와 필드](/guide/leaderboard/columns)를 먼저 읽으세요.
+위 함수는 모두 생성한 리더보드 클래스를 씁니다. [리더보드 클래스와 필드](/guide/leaderboard/columns)부터 진행하세요.
 
 ::: warning 점수는 클라이언트가 제출합니다
 게임이 자기 점수를 직접 서버에 올리는 구조입니다. 변조된 점수를 막으려면 게임 서버나 Edge Function에서 검증한 뒤 기록하도록 별도 설계가 필요합니다.

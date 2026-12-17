@@ -4,7 +4,7 @@
 Task<SupabaseResult<T>> RemoteConfig<T>.GetAsync(int maxStale = 0)
 ```
 
-값을 한 번 읽습니다. 캐시가 신선하면 즉시, 오래됐으면 서버에서 새 값을 받은 뒤 반환합니다.
+값을 한 번 읽습니다. 받아 둔 지 얼마 안 된 값이 있으면 바로, 없거나 오래됐으면 서버에서 받아 돌려줍니다.
 
 ```csharp
 var cfg = await RemoteConfig<GameplayConfig>.GetAsync();
@@ -17,11 +17,11 @@ maxStamina = cfg.Data.maxStamina;
 
 | 파라미터 | 설명 |
 |----------|------|
-| `maxStale` | 유효로 간주할 최대 캐시 경과 초. `0`이면 이 키에 앞서 지정한 값을, 없으면 300초를 씁니다 (기본값: `0`) |
+| `maxStale` | 받아 둔 값을 다시 쓸 수 있는 시간, 초 단위. `0`이면 이 키에 앞서 지정한 값을, 없으면 300초를 씁니다 (기본값: `0`) |
 
 **반환**
 
-`.Data`는 역직렬화된 설정 객체 `T`입니다.
+`.Data`는 `T`입니다. 원격 설정 값이 채워진 설정 클래스입니다.
 
 **실사용 예시**
 

@@ -1,18 +1,19 @@
 # 지원 타입
 
-유저 데이터 필드에 쓸 수 있는 타입입니다. 직렬화는 Newtonsoft.Json 기반이라 폭넓은 타입을 지원합니다.
+유저 데이터에 저장할 수 있는 타입입니다. 운영 콘솔 **데이터 필드**에서 필드를 만들 때 고릅니다.
 
-| C# 타입 | DB 컬럼 타입 | 비고 |
+| 운영 콘솔에서 고르는 이름 | 게임 코드 타입 | 쓰임새 |
 |---|---|---|
-| `bool` `int` `long` `short` `float` `double` | `bool` `int4` `int8` `int2` `float4` `float8` | |
-| `decimal` | `numeric` | 정밀 금액 |
-| `string` | `text` | |
-| `DateTime` / `DateTimeOffset` | `timestamptz` | ISO8601 자동 파싱 |
-| `List<T>` | `jsonb` | |
-| `T[]` | `jsonb` | |
-| `Dictionary<K,V>` | `jsonb` | |
-| 중첩 클래스 | `jsonb` | 요소 클래스는 파라미터 없는 생성자 필요 |
+| 정수 | `int` | 레벨·개수 |
+| 큰 정수 | `long` | 21억이 넘을 수 있는 재화 |
+| 작은 정수 | `short` | 3만 이하의 작은 숫자 |
+| 소수 | `float` | 진행률·배율 |
+| 소수(정밀) | `double` | 아주 큰 숫자나 정밀한 계산 |
+| 소수(금액) | `decimal` | 오차가 없어야 하는 값 |
+| 예/아니오 | `bool` | 켜짐·꺼짐 |
+| 글자 | `string` | 이름·메모 |
+| 날짜·시각 | `DateTimeOffset` | 마지막 보상 시각 |
+| 리스트·이중 리스트 | `AutoList<T>`·`AutoList2D<T>` | 스테이지별 기록 |
+| 딕셔너리·이중 딕셔너리 | `AutoDict<K, V>`·`AutoDict2D<K1, K2, V>` | 영웅별 정보 |
 
-컬렉션은 자유롭게 중첩·조합할 수 있습니다. `List<List<int>>`, `int[][]`, `Dictionary<string, List<int>>`, `List<MyItem>` 등 모두 `jsonb` 하나에 저장됩니다.
-
-생성기에서 지정한 컬럼 타입은 재생성 시에도 보존됩니다.
+리스트와 딕셔너리에는 위의 숫자·글자·`bool` 말고도 게임의 열거형과 [클래스](/guide/data-types/custom-class)를 담을 수 있습니다. 쓰는 방법은 [자동 확장 컬렉션](/guide/data-types/auto-collections)을 참고하세요.

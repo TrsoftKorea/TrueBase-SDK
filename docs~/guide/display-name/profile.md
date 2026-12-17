@@ -19,7 +19,7 @@ if (result.IsSuccess)
 
 | 파라미터 | 설명 |
 |----------|------|
-| `userId` | 조회할 플레이어 ID (`profiles.user_id`) |
+| `userId` | 조회할 [플레이어 ID](/guide/account/ids). 계정 ID로는 찾지 못합니다 |
 
 **반환**
 

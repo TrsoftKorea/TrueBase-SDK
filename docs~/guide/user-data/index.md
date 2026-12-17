@@ -1,33 +1,53 @@
 # 유저 데이터
 
-게임 진행 상황(레벨, 골드, 아이템 등)을 서버에 저장하고 기기 간 동기화하는 기능입니다.
+레벨·골드·아이템 같은 게임 진행을 서버에 저장하고, 다른 기기에서도 이어 하게 하는 기능입니다.
 
-## 동작 방식 {#how-it-works}
+## 사용 순서 {#steps}
 
-`StaticUserSave<TRow>`는 유저 데이터를 관리하는 기반 클래스입니다. 변경된 필드만 서버에 전송하며, 쿨타임 배치로 불필요한 요청을 줄입니다.
+1. 운영 콘솔 **게임 설정 › 데이터 필드**에서 저장할 값을 필드로 만들고 게시합니다.
+2. 유니티에서 [클래스를 생성](/guide/user-data/class-gen)합니다. `PlayerSave`가 만들어집니다.
+3. 로그인한 뒤 [로드](/guide/user-data/load)를 한 번 부릅니다.
+4. `PlayerSave`의 값을 일반 변수처럼 [읽고 씁니다](/guide/user-data/read-write). 바뀐 값은 저절로 저장됩니다.
 
-| 동작 | 설명 |
-|------|------|
-| Diff 패치 | 이전 상태와 비교해 변경된 필드만 서버에 전송합니다. 변경이 없으면 네트워크 요청을 생략합니다. |
-| 쿨타임 자동 저장 | 프로퍼티 값을 바꾸거나 컬렉션을 수정하면 `SupabaseRuntime`이 쿨타임 주기로 자동 업로드합니다. |
-| 즉시 저장 | `Supabase.SaveNowAsync()`는 쿨타임을 무시하고 변경분을 즉시 전송합니다. |
+```csharp
+await Supabase.SignInAnonymouslyAsync();   // 로그인
+await Supabase.LoadUserSaveAsync();        // 내 데이터 가져오기
 
-세이브 클래스는 [클래스 생성](/guide/user-data/class-gen)으로 만들고, 값은 [읽기·쓰기](/guide/user-data/read-write)로 다룹니다.
+PlayerSave.Coins += 100;                   // 잠시 뒤 저절로 저장됨
+```
+
+처음이라면 [첫 로그인과 저장](/guide/start/first-run)을 먼저 따라 해 보세요.
+
+## 자동 저장 {#how-it-works}
+
+값을 바꾸면 SDK가 잠시 모아 두었다가 한 번에 저장합니다. 이 기다리는 시간이 쿨다운입니다. 저장할 때는 바뀐 필드만 보내고, 바뀐 것이 없으면 요청하지 않습니다.
+
+자동 저장은 씬에 [런타임 오브젝트](/guide/start/init-setup#runtime)가 있어야 동작합니다.
 
 ## 저장 시점 고르기 {#when-to-save}
 
-칸마다 정하는 우선순위는 값이 바뀐 뒤 몇 초 안에 저장을 시작할지만 정합니다. 저장 한 번에는 그때까지 바뀐 칸이 우선순위와 상관없이 모두 실리며, 게임은 자동 저장이 끝났는지 알 수 없습니다. 결제나 뽑기처럼 잃으면 안 되는 행동은 우선순위가 아니라 그 행동이 끝나는 자리에서 저장합니다.
+자동 저장만으로 충분한 값이 대부분입니다. 결제나 뽑기처럼 잃으면 안 되는 행동은 그 행동이 끝나는 자리에서 직접 저장합니다.
 
 | 상황 | 방법 |
 |------|------|
-| 방치&nbsp;보상처럼&nbsp;자주&nbsp;바뀌는&nbsp;값 | 낮음. 클래스 생성기의 저장 주기 **길게** |
-| 대부분의&nbsp;값 | 보통. 저장 주기 기본값 |
-| 잃으면&nbsp;안&nbsp;되는&nbsp;행동 | 행동이 끝나는 자리에서 [`SaveNowAsync`](/guide/user-data/save-now) |
-| 결과를&nbsp;기다릴&nbsp;필요&nbsp;없이&nbsp;빨리&nbsp;저장할&nbsp;행동 | 그 자리에서 [`RequestSave`](/guide/user-data/request-save) |
+| 대부분의 값 | 자동 저장에 맡깁니다 |
+| 방치 보상처럼 자주 바뀌는 값 | 클래스 생성기에서 [저장 주기](/guide/user-data/class-gen#column-list)를 **길게**로 바꿉니다 |
+| 잃으면 안 되는 행동을 마쳤을 때 | [`SaveNowAsync`](/guide/user-data/save-now)로 저장이 끝날 때까지 기다립니다 |
+| 빨리 저장하고 싶지만 기다릴 필요는 없을 때 | [`RequestSave`](/guide/user-data/request-save)로 저장을 요청만 합니다 |
 
-높음은 기본으로 쓰지 않아도 됩니다. 보통과의 차이는 4초 정도이고, 잃으면 곤란한 값은 1초 안에 저장되는 것으로도 안전하지 않기 때문입니다. 특정 행동에 묶을 수 없이 여러 곳에서 드물게 바뀌는 값에만 저장 주기 **짧게**를 고릅니다.
+저장 주기는 값이 바뀐 뒤 언제 저장을 시작할지만 정합니다. 저장이 나갈 때는 그때까지 바뀐 필드가 저장 주기와 상관없이 모두 함께 갑니다.
 
-뽑기처럼 여러 값이 함께 바뀌는 행동은 값을 `await` 없이 한 번에 바꾼 뒤 저장합니다. 사이에 연출 대기가 있으면 재화 차감만 먼저 저장될 수 있습니다. 결과 화면은 저장이 끝난 뒤 보여 줍니다.
+| 저장 주기 | 기다리는 시간 |
+|------|------|
+| 짧게 | 1초 |
+| 보통 | 5초. 정하지 않으면 이 값입니다 |
+| 길게 | 30초 |
+
+**짧게**는 여러 곳에서 드물게 바뀌어 어디서 저장해야 할지 정하기 어려운 값에만 씁니다. 1초 안에도 앱이 꺼질 수 있으므로, 잃으면 안 되는 값이면 직접 저장하세요. 기다리는 시간은 `SupabaseSettings`의 「유저 세이브 저장 주기」에서 바꿀 수 있습니다.
+
+## 여러 값을 함께 바꿀 때 {#together}
+
+뽑기처럼 여러 값이 함께 바뀌는 행동은 값을 먼저 전부 바꾼 뒤 저장합니다. 중간에 연출을 기다리면 재화만 줄어든 상태가 저장될 수 있습니다.
 
 ```csharp
 PlayerSave.Gems -= cost;
@@ -37,46 +57,22 @@ var result = await Supabase.SaveNowAsync();
 if (!result.IsSaved)
     ShowSaveError(result.ErrorCode);
 
-ShowResult(item);
+ShowResult(item);   // 연출은 저장이 끝난 뒤에
 ```
 
-결제 지급은 저장 결과에 따라 지급 콜백의 반환값을 바꾸면 안 됩니다. [구매 처리](/guide/iap/usage)를 참고하세요.
-
-## 저장 횟수 확인 {#save-count}
-
-저장이 생각보다 자주 나갈 때 원인을 가르는 로그입니다. 씬에 `SupabaseRuntime`이 있으면 저장 시도가 있고 1분이 지날 때 콘솔에 요약을 남기고, 저장 시도가 없으면 남기지 않습니다. `SupabaseSettings`의 `enableApiResultLogs`를 끄면 세지도 남기지도 않습니다.
-
-```text
-[Supabase.UserData.SaveSummary] 60초간 저장 24회 · 자동 긴급 20 · 자동 보통 2 · 자동 느림 0 · 게임 직접 호출 2 · SDK 내부 0 (쿨타임 긴급 1초 · 보통 5초 · 느림 30초)
-[Supabase.UserData.SaveSummary] 저장에 실린 칸 4개 — 긴급: idle_time 20, level 1 / 보통: stage 3 / 느림: gold 22
-```
-
-| 항목 | 설명 |
-|------|------|
-| 자동&nbsp;긴급·보통·느림 | 자동 저장이 보낸 횟수. 한 번에 보낸 값 중 가장 높은 우선순위로 셉니다. |
-| 게임&nbsp;직접&nbsp;호출 | 게임이 부른 저장 메서드가 보낸 횟수 |
-| SDK&nbsp;내부 | 앱 전환·로그아웃처럼 게임이 부르지 않았는데 SDK가 보낸 횟수 |
-| 실패 | 네트워크 재시도까지 실패한 전송 횟수. 실패가 있을 때만 나옵니다. |
-
-저장 횟수는 앞의 항목들을 더한 값이고 실패는 포함하지 않습니다. 보낼 변경이 없어 요청하지 않은 경우는 세지 않고, 네트워크 오류로 자동 재시도한 저장은 한 번으로 셉니다. 실패한 변경은 다음 전송에 다시 실리므로, 그 전송이 성공하면 실패와 저장 횟수에 각각 1씩 더해집니다. 앱을 끄기 직전에 보낸 저장과 아직 1분이 안 된 횟수는 남지 않을 수 있습니다.
-
-자동 긴급이 많으면 우선순위가 `DataSavePriority.Urgent`인 칸이 자주 바뀌는 것이고, 게임 직접 호출이 많으면 저장 메서드를 자주 부르는 것입니다. 괄호 안은 지금 적용된 쿨타임입니다.
-
-둘째 줄은 그 시간에 성공한 저장에 어느 칸이 몇 번 실렸는지입니다. 우선순위별로 묶고 그 안에서 많이 실린 순으로 놓으며, 값은 남기지 않습니다. 저장 한 번에 여러 칸이 실리므로 칸별 횟수를 더해도 저장 횟수와 같지 않습니다. 칸이 많으면 여러 줄로 나뉩니다.
-
-저장 횟수를 줄이려면 가장 높은 우선순위 묶음에서 횟수가 큰 칸부터 봅니다. 위 예시에서 자동 긴급 20회는 `idle_time`이 끌고 갔으니, 자주 바뀌어도 되는 값이면 [클래스 생성기의 저장 주기](/guide/user-data/class-gen#column-list)를 길게로 바꾸고 다시 생성합니다. `gold`처럼 이미 느림인 칸의 횟수가 큰 것은 다른 칸의 저장에 함께 실린 것이라 원인이 아닐 수 있습니다.
-
-::: warning
-스칼라 칸은 생성된 파일의 `[DataColumn]` 우선순위만 고치면 쿨타임은 그대로이고 로그의 묶음만 바뀝니다. 스칼라 칸의 쿨타임은 프로퍼티가 부르는 `MarkDirty`의 우선순위로 정해지기 때문입니다. 컬렉션 칸은 `[DataColumn]` 우선순위가 쿨타임을 정합니다. 생성기로 다시 생성하면 둘이 함께 바뀝니다.
+::: warning 결제 아이템 지급은 다릅니다
+저장에 실패했다고 지급 콜백에서 `false`를 돌려주면 같은 결제가 두 번 지급될 수 있습니다. [중복 지급 방지](/guide/iap/usage#duplicate-grant)를 참고하세요.
 :::
+
+저장이 생각보다 자주 나가면 [저장 횟수 확인](/guide/user-data/save-count)에서 원인이 되는 필드를 찾습니다.
 
 ## 메서드
 
 | 메서드 | 설명 |
 |--------|------|
 | [`LoadUserSaveAsync`](/guide/user-data/load) | 서버에서 세이브 불러오기 |
-| [`SaveNowAsync`](/guide/user-data/save-now) | 변경분 전송 후 완료 대기 |
-| [`RequestSave`](/guide/user-data/request-save) | 대기 없이 저장 요청 |
+| [`SaveNowAsync`](/guide/user-data/save-now) | 바뀐 값을 저장하고 끝날 때까지 대기 |
+| [`RequestSave`](/guide/user-data/request-save) | 기다리지 않고 저장 요청 |
 | [`OnSaveStatusChanged`](/guide/user-data/save-status) | 저장 실패와 복구 알림 |
-| [`DeleteUserSaveAsync`](/guide/user-data/delete) | 내 세이브 행 삭제 |
+| [`DeleteUserSaveAsync`](/guide/user-data/delete) | 내 세이브 삭제 |
 | [`CopyUserSaveFromAsync`](/guide/user-data/copy) | 다른 플레이어의 데이터를 내 계정에 덮어쓰기 |

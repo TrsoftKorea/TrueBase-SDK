@@ -4,7 +4,7 @@
 Task<SupabaseResult> Supabase.LinkGoogleWithIdTokenAsync(string idToken, string googleAccessToken = null)
 ```
 
-이미 로그인된 계정에 다른 SDK로 이미 받은 ID 토큰으로 Google 계정을 추가 연동합니다. 익명 계정도 가능합니다.
+이미 로그인된 계정에 다른 SDK로 이미 받은 ID 토큰으로 Google 계정을 추가 연동합니다. 게스트 계정도 가능합니다.
 
 ```csharp
 var result = await Supabase.LinkGoogleWithIdTokenAsync(idToken);

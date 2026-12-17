@@ -4,7 +4,7 @@
 Task<SupabaseResult> Supabase.LinkGoogleNativeAsync()
 ```
 
-이미 로그인된 계정에 Google 계정을 추가 연동합니다. [신규 로그인](/guide/social/google/signin)과 같은 계정 선택 창을 Android·iOS에서 띄웁니다. 익명 계정도 가능합니다.
+이미 로그인된 계정에 Google 계정을 추가 연동합니다. [신규 로그인](/guide/social/google/signin)과 같은 계정 선택 창을 Android·iOS에서 띄웁니다. 게스트 계정도 가능합니다.
 
 ```csharp
 var result = await Supabase.LinkGoogleNativeAsync();

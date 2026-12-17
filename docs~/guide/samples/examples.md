@@ -15,10 +15,10 @@ Play Mode에서 키보드로 각 기능을 즉시 테스트할 수 있습니다.
 |----|------|
 | `Q` | 익명 로그인 |
 | `I` | Google 로그인 · Android 네이티브 |
-| `P` | 익명 계정에 Google 연동 |
+| `P` | 게스트 계정에 Google 연동 |
 | `K` | Google 연동 해제 |
 | `B` | Apple 로그인 · 플랫폼 자동 |
-| `H` | 익명 계정에 Apple 연동 · iOS 네이티브 |
+| `H` | 게스트 계정에 Apple 연동 · iOS 네이티브 |
 | `L` | Apple 연동 해제 |
 | `W` | 로그아웃 |
 | `O` | 세션 복원 |
@@ -26,8 +26,8 @@ Play Mode에서 키보드로 각 기능을 즉시 테스트할 수 있습니다.
 | `V` | 유저 데이터 즉시 저장 |
 | `F` | 레벨 +1 · 자동 저장 시연 |
 | `X` | 세이브 삭제 · 기본값 리셋 + 재로드 |
-| `T` | RemoteConfig 값 읽기 |
-| `E` | RemoteConfig Listener 시작/종료 토글 |
+| `T` | 원격 설정 값 읽기 |
+| `E` | 원격 설정 Listener 시작/종료 토글 |
 | `N` | 닉네임 설정 후 내 프로필 조회 |
 | `A` | 현재 세션 상태 출력 · IsAnonymous, UserId, Name 등 |
 | `J` | 서버 시간 조회 |
@@ -40,7 +40,7 @@ Apple 로그인 키 `B`·연동 키 `H`는 실기기 빌드에서만 동작하�
 
 ## SamplePlayerSave
 
-`StaticUserSave`를 상속해 DB 컬럼을 C# 프로퍼티에 연결하는 최소 예시 클래스로, 별도 파일 없이 `ExampleSupabaseScenarios.cs` 안에 함께 정의돼 있습니다. 실제 프로젝트에서는 [클래스 생성기](/guide/user-data/class-gen)로 만드세요.
+데이터 필드 두 개만 있는 유저 데이터 클래스의 예시로, `ExampleSupabaseScenarios.cs` 안에 함께 정의돼 있습니다. 실제 프로젝트에서는 [클래스 생성기](/guide/user-data/class-gen)로 만드세요.
 
 샘플을 돌리기 전에 운영 콘솔 **데이터 필드**에서 아래 두 필드를 추가하고 게시합니다. 새 프로젝트에는 이 필드가 없어 그대로 실행하면 불러오기가 실패합니다.
 
@@ -66,7 +66,7 @@ public static int Level
 }
 ```
 
-프로퍼티에 값을 쓰면 `MarkDirty()`가 자동 호출되고, `SupabaseRuntime`이 쿨타임 주기로 자동 저장합니다.  
+프로퍼티에 값을 쓰면 `MarkDirty()`가 자동 호출되고, `SupabaseRuntime`이 쿨다운 주기로 자동 저장합니다.  
 씬 전환·로그아웃 직전처럼 즉시 저장이 필요한 시점에는 명시적으로 호출합니다.
 
 ```csharp

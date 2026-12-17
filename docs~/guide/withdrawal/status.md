@@ -2,7 +2,7 @@
 
 탈퇴 예약 중에는 로그인이 `WithdrawalGateBlocked`로 막히고, **로그인 결과에 삭제 예정 시각이 실려 옵니다.** 별도 조회 없이 그 값으로 남은 시간을 계산해 안내 UI를 띄웁니다.
 
-## 게이트 차단 감지
+## 로그인이 막혔는지 보기
 
 ```csharp
 var login = await Supabase.TriggerAutoLoginAsync();
@@ -18,7 +18,7 @@ if (login.Reason == SupabaseReason.WithdrawalGateBlocked)
 
 | 프로퍼티 | 타입 | 설명 |
 |---------|------|------|
-| `WithdrawnAt` | `DateTimeOffset` | 삭제 예정 시각. 게이트 차단이 아니면 `DateTimeOffset.MinValue` |
+| `WithdrawnAt` | `DateTimeOffset` | 삭제 예정 시각. 탈퇴 예약으로 막힌 것이 아니면 `DateTimeOffset.MinValue` |
 | `WithdrawalCancelToken` | `string` | 비로그인 취소 토큰. [탈퇴 취소](/guide/withdrawal/cancel)에서 사용 |
 
 ::: info

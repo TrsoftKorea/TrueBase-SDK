@@ -20,7 +20,7 @@ export default defineConfig({
 
   themeConfig: {
     nav: [
-      { text: '가이드', link: '/guide/start/install' },
+      { text: '가이드', link: '/guide/start/' },
       { text: 'GitHub', link: 'https://github.com/trsoftkorea/TrueSoft.Supabase' }
     ],
 
@@ -33,6 +33,8 @@ export default defineConfig({
           { text: '설치', link: '/guide/start/install' },
           { text: '프로젝트 생성', link: '/guide/start/project' },
           { text: '초기 설정', link: '/guide/start/init-setup' },
+          { text: '첫 로그인과 저장', link: '/guide/start/first-run' },
+          { text: '예제 읽는 법', link: '/guide/start/reading-examples' },
           { text: '결제·로그인 키', link: '/guide/start/database-setup' },
           { text: '맥에서 빌드', link: '/guide/start/mac-build' },
           { text: '다음 단계', link: '/guide/start/next' }
@@ -60,7 +62,7 @@ export default defineConfig({
             link: '/guide/auth/trouble',
             collapsed: true,
             items: [
-              { text: '익명 계정 복구', link: '/guide/auth/recovery' },
+              { text: '게스트 계정 복구', link: '/guide/auth/recovery' },
               { text: '중복 로그인 감지', link: '/guide/auth/duplicate-login' },
               { text: '차단된 계정 처리', link: '/guide/auth/ban' }
             ]
@@ -110,6 +112,7 @@ export default defineConfig({
         link: '/guide/account/',
         collapsed: true,
         items: [
+          { text: '계정 ID와 플레이어 ID', link: '/guide/account/ids' },
           {
             text: '닉네임',
             link: '/guide/display-name/nickname/',
@@ -138,11 +141,13 @@ export default defineConfig({
             collapsed: true,
             items: [
               { text: '클래스 생성', link: '/guide/user-data/class-gen' },
+              { text: 'CSV로 편집', link: '/guide/user-data/class-gen-csv' },
               { text: '로드', link: '/guide/user-data/load' },
               { text: '읽기·쓰기', link: '/guide/user-data/read-write' },
               { text: '즉시 저장 후 대기', link: '/guide/user-data/save-now' },
               { text: '즉시 저장 요청', link: '/guide/user-data/request-save' },
               { text: '저장 실패 알림', link: '/guide/user-data/save-status' },
+              { text: '저장 횟수 확인', link: '/guide/user-data/save-count' },
               { text: '세이브 삭제', link: '/guide/user-data/delete' },
               { text: '플레이어 데이터 복사', link: '/guide/user-data/copy' }
             ]
@@ -263,12 +268,12 @@ export default defineConfig({
                 collapsed: true,
                 items: [
                   { text: '발급 절차', link: '/guide/google-service-account/issue' },
-                  { text: '콘솔 등록', link: '/guide/google-service-account/console' }
+                  { text: 'Play Console 권한 등록', link: '/guide/google-service-account/console' }
                 ]
               },
               { text: '사용법', link: '/guide/iap/usage' },
               { text: '상품 정보 조회', link: '/guide/iap/product-info' },
-              { text: '더 알아보기', link: '/guide/iap/advanced' },
+              { text: '결제 금액 기록', link: '/guide/iap/advanced' },
               { text: '버전별 차이', link: '/guide/iap/versions' }
             ]
           },
@@ -285,6 +290,7 @@ export default defineConfig({
             link: '/guide/leaderboard/',
             collapsed: true,
             items: [
+              { text: '리더보드 클래스와 필드', link: '/guide/leaderboard/columns' },
               { text: '목록 조회', link: '/guide/leaderboard/tables' },
               { text: '리더보드 조회', link: '/guide/leaderboard/table' },
               { text: '점수 기록', link: '/guide/leaderboard/submit' },
@@ -292,8 +298,7 @@ export default defineConfig({
               { text: '순위 조회', link: '/guide/leaderboard/range' },
               { text: '플레이어 순위 조회', link: '/guide/leaderboard/player' },
               { text: '추가 데이터 수정', link: '/guide/leaderboard/set-player-data' },
-              { text: '본인 기록 삭제', link: '/guide/leaderboard/delete-my-score' },
-              { text: '리더보드 클래스와 필드', link: '/guide/leaderboard/columns' }
+              { text: '본인 기록 삭제', link: '/guide/leaderboard/delete-my-score' }
             ]
           },
           {
@@ -337,7 +342,7 @@ export default defineConfig({
               { text: '빠른 시작', link: '/guide/remote-config/quickstart' },
               { text: '값 읽기', link: '/guide/remote-config/get' },
               { text: '변경 구독', link: '/guide/remote-config/listener' },
-              { text: '더 알아보기', link: '/guide/remote-config/advanced' }
+              { text: '설정 클래스와 생성기', link: '/guide/remote-config/advanced' }
             ]
           },
           {
@@ -485,7 +490,35 @@ export default defineConfig({
 
     outline: { level: [2, 3], label: '이 페이지' },
 
-    search: { provider: 'local' },
+    docFooter: { prev: '이전 페이지', next: '다음 페이지' },
+    sidebarMenuLabel: '메뉴',
+    returnToTopLabel: '맨 위로',
+    darkModeSwitchLabel: '화면 밝기',
+    lightModeSwitchTitle: '밝은 화면으로',
+    darkModeSwitchTitle: '어두운 화면으로',
+    skipToContentLabel: '본문으로 건너뛰기',
+    notFound: {
+      title: '페이지를 찾을 수 없습니다',
+      quote: '주소가 바뀌었거나 없는 페이지입니다.',
+      linkLabel: '첫 화면으로',
+      linkText: '첫 화면으로'
+    },
+
+    search: {
+      provider: 'local',
+      options: {
+        translations: {
+          button: { buttonText: '검색', buttonAriaLabel: '검색' },
+          modal: {
+            displayDetails: '자세히 보기',
+            resetButtonTitle: '지우기',
+            backButtonTitle: '닫기',
+            noResultsText: '찾은 결과가 없습니다',
+            footer: { selectText: '열기', navigateText: '이동', closeText: '닫기' }
+          }
+        }
+      }
+    },
 
     socialLinks: [
       { icon: 'github', link: 'https://github.com/trsoftkorea/TrueSoft.Supabase' }

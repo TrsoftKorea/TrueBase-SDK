@@ -84,3 +84,7 @@ Google Play 영수증 검증에 필요한 서비스 계정 JSON 키 발급 절�
 :::
 
 ![](/google-service-account/image8.png)
+
+---
+
+**14.** 운영 콘솔 **설정 › 서비스 연결 › 스토어 › Google Play**의 **서비스 계정 키**에 파일 내용을 전부 붙여 넣습니다. 다음으로 [Play Console 권한 등록](/guide/google-service-account/console)을 진행합니다.

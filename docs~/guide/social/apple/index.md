@@ -11,7 +11,7 @@
 | 상황 | 기본 | 커스텀 |
 |------|------|--------|
 | 신규&nbsp;로그인 | [신규 로그인](/guide/social/apple/signin) | [ID 토큰 로그인](/guide/social/apple/signin-token) |
-| 게스트(익명)&nbsp;→&nbsp;연동 | [게스트 연동](/guide/social/apple/link) | [ID 토큰 연동](/guide/social/apple/link-token) |
+| 게스트&nbsp;연동 | [게스트 연동](/guide/social/apple/link) | [ID 토큰 연동](/guide/social/apple/link-token) |
 | 로그인된&nbsp;계정에&nbsp;추가&nbsp;연동 | [추가 연동](/guide/social/apple/add) | [ID 토큰 추가 연동](/guide/social/apple/add-token) |
 
 ::: info Android

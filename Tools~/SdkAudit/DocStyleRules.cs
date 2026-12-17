@@ -19,6 +19,7 @@ namespace SdkAudit
         private static readonly Regex ReturnLead = new Regex(@"^`\.[\w.]+`(은|는) |^`[^`]+`(을|를) 돌려줍니다");
         private static readonly Regex Link = new Regex(@"(?<!!)\[[^\]]*\]\(([^)\s]+)\)");
         private static readonly Regex InlineCode = new Regex(@"`[^`]*`");
+        private static readonly Regex UiQuote = new Regex(@"「[^」]*」");
         private static readonly Regex LabelColon = new Regex(@"^\*\*[^*]+:\*\*");
         private static readonly Regex Sentence = new Regex(@"(니다|세요)\.");
         private static readonly Regex ServerTask = new Regex(@"install\.sql|verify\.sql|SQL Editor|SQL 편집기|Edge Function 배포|functions deploy", RegexOptions.IgnoreCase);
@@ -41,6 +42,18 @@ namespace SdkAudit
             (new Regex(@"내려받"), "다운로드"),
             (new Regex(@"(다음|이전|앞|이) 쪽"), "페이지"),
             (new Regex(@"첨부 그림|그림 ?(첨부|\d장)|그림을 붙"), "이미지"),
+            // 같은 것을 두 이름으로 부르던 것(2026-12-17 가이드 전체 정리). 유니티 창에 보이는 글자는 「」로 적으면 비켜 간다.
+            (new Regex(@"구글"), "Google"),
+            (new Regex(@"애플(?!리케이션)"), "Apple"),
+            (new Regex(@"안드로이드"), "Android"),
+            (new Regex(@"PlayNANOO"), "플레이나누"),
+            (new Regex(@"쿨타임"), "쿨다운"),
+            (new Regex(@"Remote Config"), "원격 설정"),
+            (new Regex(@"비?익명 (계정|세션)"), "게스트 계정"),
+            (new Regex(@"\bSK[12]\b"), "StoreKit 1·2"),
+            // SDK 안쪽 이름은 게임 개발자가 모르는 말이다.
+            (new Regex(@"파사드|인터셉터|소프트 삭제|폴백|지연 프록시|hot path"), "쉬운 말"),
+            (new Regex(@"profiles\.user_id|auth\.users"), "계정 ID·플레이어 ID"),
         };
 
         public static void Run(AuditContext ctx)
@@ -419,7 +432,12 @@ namespace SdkAudit
                         ctx.Report.Error($"[R22 링크] {at} 다른 페이지 링크는 /guide/ 로 시작합니다 — ({target})");
                 }
 
-                var words = Link.Replace(prose, "]");
+                // 한 문단이 길면 조건·이유·결과가 섞여 읽히지 않는다 — 문단을 나누거나 목록·표로 바꾼다(2026-12-17). 업데이트 내역은 뺀다.
+                var plain = Link.Replace(line, "").Replace("`", "").Replace("*", "");
+                if (!rel.EndsWith("updates.md", StringComparison.Ordinal) && !line.TrimStart().StartsWith("|", StringComparison.Ordinal) && plain.Length > 250)
+                    ctx.Report.Error($"[R22 긴문단] {at} 한 문단이 {plain.Length}자입니다. 250자 아래로 나누거나 목록·표로 바꿉니다.");
+
+                var words = UiQuote.Replace(Link.Replace(prose, "]"), "");
                 foreach (var (pattern, use) in Terms)
                     foreach (Match m in pattern.Matches(words))
                         ctx.Report.Error($"[R22 용어] {at} '{m.Value}' 대신 '{use}' 를 씁니다.");

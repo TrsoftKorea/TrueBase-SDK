@@ -4,7 +4,7 @@
 Task<SupabaseSignInResult> Supabase.SignInAnonymouslyAsync()
 ```
 
-별도 회원가입 없이 게스트 계정으로 로그인합니다. 저장된 세션이 있으면 기존 계정으로 복원하고, 없으면 새 익명 계정을 생성합니다. 이미 비익명 계정으로 로그인된 경우 실패합니다.
+별도 회원가입 없이 게스트 계정으로 로그인합니다. 저장된 세션이 있으면 기존 계정으로 복원하고, 없으면 새 게스트 계정을 생성합니다. 이미 소셜 계정으로 로그인된 경우 실패합니다.
 
 ```csharp
 var result = await Supabase.SignInAnonymouslyAsync();

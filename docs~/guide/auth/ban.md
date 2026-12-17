@@ -49,7 +49,7 @@ else
 
 | 파라미터 | 설명 |
 |----------|------|
-| `accountId` | 조회할 `auth.users.id` 값 |
+| `accountId` | 조회할 [계정 ID](/guide/account/ids) |
 
 **반환**
 

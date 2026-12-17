@@ -11,7 +11,7 @@ Task<SupabaseResult<IAPFacade>> SupabaseIAP.CreateIAPAsync(
     Action<IAPPurchaseEndInfo>     onEnded   = null)
 ```
 
-Unity IAP를 초기화하고 서버 영수증 검증 파이프라인을 연결합니다. Android/iOS를 자동 감지하므로 대부분의 게임은 이 메서드 하나면 됩니다.
+상점을 준비하고 결제 확인을 연결합니다. Android와 iOS를 알아서 구분하므로 이 함수 하나만 쓰면 됩니다.
 
 ```csharp
 var result = await SupabaseIAP.CreateIAPAsync(productIds, async (productId, alreadyGranted) =>
@@ -136,7 +136,9 @@ void OnPurchaseEnded(IAPPurchaseEndInfo info)
 | `StoreFailed` | 스토어 결제가 끝나지 않음. 취소 포함, `onFailed`도 함께 옴 | 끝 |
 
 ::: info 초기화 때 다시 처리되는 결제
-남아 있던 주문을 초기화 중에 다시 처리할 때도 `OnPurchaseVerifying`과 `onEnded`가 옵니다. 플레이어가 누른 결제가 아니니 로딩을 띄우지 않으려면 `Purchase`를 부른 상품인지 확인하세요. `OnPurchaseVerifying`은 파사드를 받은 뒤에 등록하므로 초기화 중의 첫 처리는 놓칠 수 있습니다. `onEnded`는 초기화 전에 등록되어 놓치지 않습니다.
+남아 있던 주문을 초기화 중에 다시 처리할 때도 두 알림이 옵니다. 플레이어가 누른 결제가 아니니, 로딩을 띄우지 않으려면 `Purchase`를 부른 상품인지 확인하세요.
+
+`onEnded`는 빠짐없이 오지만, `OnPurchaseVerifying`은 `CreateIAPAsync`가 끝난 뒤에 등록하므로 초기화 중의 첫 처리는 놓칠 수 있습니다.
 :::
 
 ## 중복 지급 방지 {#duplicate-grant}
@@ -163,7 +165,12 @@ onGrant: async (productId, alreadyGranted) =>
 ::: info 다른 계정의 영수증
 다른 계정이 검증한 영수증을 보내면 `alreadyGranted`가 아니라 검증 자체가 거부됩니다. 이 플래그는 항상 "내 계정이 이미 지급한 것"만을 뜻합니다.
 
-Google Play는 결제 시점의 계정도 서버가 대조합니다. 결제는 됐지만 아직 한 번도 검증되지 않은 주문을 다른 계정으로 검증하려 해도 거부됩니다. 결제 시점 계정을 스토어에 심어 대조하기 때문입니다. Apple도 StoreKit 2에서는 같은 방식으로 계정을 심어두지만, 이 값을 갱신하는 플랫폼 API에 알려진 버그가 있어 신뢰성이 확인될 때까지는 서버가 거부하지 않고 감사 로그만 남깁니다. StoreKit 1 폴백 경로는 레거시 영수증만 사용해 이 계정 바인딩 자체를 지원하지 않습니다. 두 경우 모두 앱이 강제 종료되는 등으로 검증 전에 계정을 바꾸면 미처리 주문이 새 계정으로 넘어갈 수 있습니다.
+결제한 뒤 확인이 끝나기 전에 계정을 바꾼 경우는 스토어마다 다릅니다.
+
+| 스토어 | 다른 계정으로 확인하려 하면 |
+|---|---|
+| Google&nbsp;Play | 거부합니다. 결제할 때의 계정을 스토어에 함께 남겨 대조합니다 |
+| App&nbsp;Store | 거부하지 않고 기록만 남깁니다. 결제가 새 계정으로 넘어갈 수 있습니다 |
 :::
 
 구매창을 열기 전에 가격을 표시하려면 [상품 정보 조회](/guide/iap/product-info)를 참고하세요.
@@ -176,8 +183,8 @@ Google Play는 결제 시점의 계정도 서버가 대조합니다. 결제는 �
 
 ## 정리 {#cleanup}
 
-`OnDestroy`에서 `Dispose()`를 호출해 이벤트 핸들러를 정리합니다.
+상점을 더 쓰지 않으면 `OnDestroy`에서 `iap.Dispose()`를 부릅니다.
 
 ::: tip 계정을 바꿀 때
-로그아웃하거나 다른 계정으로 로그인하면 SDK가 등록된 IAP 파사드를 자동으로 `Dispose()`합니다. 이전 파사드가 남긴 이벤트 핸들러가 다음 계정 세션으로 미처리 주문을 처리하는 것을 막기 위해서입니다. 다시 로그인한 뒤에는 `CreateIAPAsync` 등으로 새로 만드세요.
+로그아웃하거나 다른 계정으로 로그인하면 SDK가 결제 객체를 저절로 정리합니다. 앞 계정의 결제가 다음 계정으로 처리되지 않게 하기 위해서입니다. 다시 로그인한 뒤에는 `CreateIAPAsync`로 새로 만드세요.
 :::

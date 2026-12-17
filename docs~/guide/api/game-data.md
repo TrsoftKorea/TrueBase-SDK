@@ -2,11 +2,11 @@
 
 ## 유저 데이터
 
-데이터 읽기·쓰기는 생성된 세이브 클래스의 `PlayerSave.Level` 같은 정적 프로퍼티로 하고, 로드·저장·삭제는 아래 파사드 API로 합니다.
+값은 `PlayerSave.Level`처럼 생성한 클래스로 읽고 씁니다. 로드·저장·삭제는 아래 함수로 합니다.
 
 | 멤버 | 설명 |
 |------|------|
-| [`Supabase.LoadUserSaveAsync`](/guide/user-data/load) | 생성된 세이브 클래스 로드 |
+| [`Supabase.LoadUserSaveAsync`](/guide/user-data/load) | 서버에서 세이브 불러오기 |
 | [`Supabase.DeleteUserSaveAsync`](/guide/user-data/delete) | 세이브 삭제 · 기본값 리셋 |
 | [`Supabase.CopyUserSaveFromAsync`](/guide/user-data/copy) | 다른 플레이어의 데이터를 내 계정에 덮어쓰기 |
 | [`Supabase.SaveNowAsync`](/guide/user-data/save-now) | 변경분 즉시 전송 후 완료 대기 |
@@ -14,7 +14,7 @@
 | [`Supabase.OnSaveStatusChanged`](/guide/user-data/save-status) | 저장 실패와 복구 알림 |
 
 ::: tip
-프로퍼티 읽기/쓰기, 컬럼 추가, 클래스 생성은 [유저 데이터 가이드](/guide/user-data/)를 참고하세요.
+데이터 필드를 더하고 클래스를 만드는 방법은 [클래스 생성](/guide/user-data/class-gen)을 참고하세요.
 :::
 
 ## 원격 설정

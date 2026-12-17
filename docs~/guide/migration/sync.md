@@ -13,7 +13,7 @@ SDK 행 없음 (신규 플레이어)
   └─ 플레이나누 데이터 있음 → SDK에 이관 후 서버 정본을 다시 읽어 로컬 반영
   └─ 플레이나누 데이터 없음 → LoadUserSaveAsync (빈 행 생성)
 
-SDK 행 있음 (기존 유저)
+SDK 행 있음 (기존 플레이어)
   └─ 플레이나누에 updated_at 없음 (이관 전 순수 플레이나누 데이터) → 플레이나누 우선 → SDK 갱신 후 로컬 반영
   └─ 플레이나누 updated_at > DB updated_at → 플레이나누 최신 → SDK 갱신 후 로컬 반영
   └─ DB updated_at ≥ 플레이나누 updated_at → SDK 최신 → 로컬 반영 후 플레이나누 갱신
@@ -42,7 +42,9 @@ SDK가 최신일 때 플레이나누를 갱신하는 흐름도의 마지막 줄�
 
 **플레이나누 쓰기는 기본적으로 막혀 있습니다.** 이번 로그인의 동기화가 **성공으로 끝났을 때만** 열립니다. 동기화가 아직 도는 중이거나, SDK·플레이나누 어느 쪽이든 읽기·반영에 실패했으면 `SaveNow()`는 경고만 남기고 넘어갑니다. 로그아웃 없이 다른 계정으로 로그인한 직후처럼 로컬에 이전 계정 데이터가 남은 순간에도 쓰지 않습니다.
 
-**읽기 실패와 데이터 없음을 구분합니다.** 플레이나누가 "저장된 데이터 없음"으로 답하면 빈 저장소로 처리합니다. 그 밖에 읽지 못한 경우는 흐름도 첫 줄로 빠집니다. SDK 행도 없으면 기본값 행을 만들지 않고 로그인을 실패로 돌려줍니다. 그대로 진행하면 새 게임으로 플레이한 기록이 다음 로그인에서 기존 플레이나누 데이터를 이기게 됩니다.
+**읽기 실패와 데이터 없음을 구분합니다.** 플레이나누가 "저장된 데이터 없음"으로 답하면 빈 저장소로 처리합니다.
+
+그 밖에 읽지 못한 경우는 흐름도 첫 줄로 빠집니다. SDK 행도 없으면 기본값 행을 만들지 않고 로그인을 실패로 돌려줍니다. 그대로 진행하면 새 게임으로 플레이한 기록이 다음 로그인에서 기존 플레이나누 데이터를 이기게 됩니다.
 
 게임에는 가드를 거치는 `TrueBaseNanoo.SaveNow()`만 열려 있습니다. JSON을 그대로 쓰는 경로는 런타임 안에 감춰져 있습니다.
 
@@ -70,10 +72,14 @@ PlayerSave.UseNanooConverters(map => map
     .CompareBy(r => r.lastSyncedAt, fallbackUtcOffsetHours: 9));   // 한국 표준시
 ```
 
-값이 `DateTime`·`DateTimeOffset`이면 그대로 쓰고, 그 외 타입은 문자열로 변환해 파싱합니다. 값에 `Z`나 `+09:00` 같은 시간대 정보가 이미 있으면 그걸 그대로 쓰고, 없을 때만 `fallbackUtcOffsetHours`를 적용합니다. 기본값은 UTC를 뜻하는 0입니다. 기기 시간대에 따라 비교 결과가 달라지는 걸 막기 위함입니다. `r => DateTime.FromOADate(r.serverDataTime)`처럼 필드를 감싼 변환식도 됩니다.
+값이 `DateTime`·`DateTimeOffset`이면 그대로 쓰고, 그 외 타입은 글자로 바꿔 시각으로 읽습니다. `r => DateTime.FromOADate(r.serverDataTime)`처럼 변환식을 넣어도 됩니다.
+
+값에 `Z`나 `+09:00` 같은 시간대 정보가 이미 있으면 그걸 그대로 쓰고, 없을 때만 `fallbackUtcOffsetHours`를 적용합니다. 기본값은 UTC를 뜻하는 0입니다. 기기 시간대에 따라 결과가 달라지지 않게 하기 위해서입니다.
 
 ::: warning UseNanooConverters를 쓰면 CompareBy는 필수입니다
-`UseNanooConverters`로 `.Field(...)` 등 뭐라도 등록했다면 `.CompareBy(...)`도 반드시 함께 등록해야 합니다. 빠뜨리면 `updated_at`으로 조용히 넘어가지 않고 첫 사용 시점에 예외가 발생합니다. `updated_at` 그대로 쓰려면 `.CompareBy(r => r.updated_at)`을 명시하세요. `UseNanooConverters`를 아예 안 쓰는 경우는 예외가 아니며, 그때는 지금처럼 `updated_at`이 기본 비교 기준입니다.
+`UseNanooConverters`로 `.Field(...)` 등 뭐라도 등록했다면 `.CompareBy(...)`도 반드시 함께 등록해야 합니다. 빠뜨리면 처음 쓸 때 예외가 납니다.
+
+`updated_at` 그대로 쓰려면 `.CompareBy(r => r.updated_at)`을 적으세요. `UseNanooConverters`를 아예 쓰지 않으면 `updated_at`으로 비교하므로 할 일이 없습니다.
 :::
 
 ## 데이터 변환 커스터마이징

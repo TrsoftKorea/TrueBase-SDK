@@ -7,7 +7,7 @@ hero:
   actions:
     - theme: brand
       text: 빠른 시작
-      link: /guide/start/install
+      link: /guide/start/
     - theme: alt
       text: GitHub
       link: https://github.com/trsoftkorea/TrueSoft.Supabase

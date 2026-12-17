@@ -4,7 +4,7 @@
 
 ## 값을 가져오는 시점 {#fetch-timing}
 
-앱을 시작할 때 Remote Config를 자동으로 가져오지 않습니다.  
+앱을 시작할 때 원격 설정을 자동으로 가져오지 않습니다.  
 `GetAsync()`, `CreateListener()` 중 하나를 처음 호출하는 순간 해당 키만 서버에서 가져옵니다.
 
 이후에는 가져온 값을 메모리에 보관해두고 빠르게 반환합니다.  
@@ -22,9 +22,9 @@
 운영 콘솔에서 키마다 **테스트 플레이어 값**을 넣으면 원격 설정 권한을 켠 [테스트 플레이어](/guide/app-status/#operators)만 그 항목을 덮어쓴 값을 받습니다. 게시 없이 바로 반영되어, 플레이어에게 내보내기 전에 테스트 플레이어로 먼저 확인할 수 있습니다. SDK 0.6.0 부터 받습니다.
 :::
 
-## 어떤 패턴을 써야 하나요? {#which-pattern}
+## 어떤 함수를 쓰나 {#which-pattern}
 
-| 상황 | 추천 패턴 |
+| 상황 | 쓸 함수 |
 |------|-----------|
 | 필요한&nbsp;시점에&nbsp;한&nbsp;번&nbsp;읽을&nbsp;때 | **`GetAsync()`** |
 | 값이&nbsp;바뀌는&nbsp;순간&nbsp;반응해야&nbsp;할&nbsp;때 | **`CreateListener()`** |
@@ -38,7 +38,7 @@ _listener = RemoteConfig<GameplayConfig>.CreateListener(cfg => _config = cfg);
 maxStamina = _config.maxStamina;   // 게임이 들고 있는 값
 ```
 
-처음이라면 [빠른 시작](/guide/remote-config/quickstart)을 참고하세요. 설계와 역직렬화 주의점은 [더 알아보기](/guide/remote-config/advanced)에 있습니다.
+처음이라면 [빠른 시작](/guide/remote-config/quickstart)을 참고하세요. 쓸 수 있는 타입과 클래스 생성기는 [설정 클래스와 생성기](/guide/remote-config/advanced)에 있습니다.
 
 ## 메서드
 

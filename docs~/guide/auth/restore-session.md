@@ -4,7 +4,7 @@
 Task<SupabaseSignInResult> Supabase.RestoreSessionAsync()
 ```
 
-저장된 refresh token으로 세션만 복원합니다. [자동 로그인](/guide/auth/auto-login)과 달리 자동 로그인 차단 여부를 확인하지 않고, `SupabaseRuntime`의 후처리 훅도 거치지 않습니다.
+저장된 로그인 정보로 로그인만 되살립니다. 보통은 [자동 로그인](/guide/auth/auto-login)을 쓰세요. 이 함수는 로그아웃으로 자동 로그인이 꺼진 기기에서도 되살리려 하므로, 그 동작이 필요할 때만 씁니다.
 
 ```csharp
 var result = await Supabase.RestoreSessionAsync();

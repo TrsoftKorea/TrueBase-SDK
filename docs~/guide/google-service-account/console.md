@@ -1,6 +1,6 @@
-# 서비스 계정 콘솔 등록
+# Play Console 권한 등록
 
-서비스 계정이 Google Play Console의 사용자에 등록되어 있지 않은 경우에만 진행합니다.
+만든 서비스 계정에 결제를 확인할 권한을 줍니다. Google Play Console의 사용자에 이미 등록돼 있으면 건너뜁니다.
 
 **1.** Google Play Console 진입 후 **사용자 및 권한** 탭으로 이동합니다.
 

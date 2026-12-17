@@ -15,7 +15,7 @@ if (Supabase.SetServerCode("KR1"))
 
 | 파라미터 | 설명 |
 |----------|------|
-| `serverCode` | `game_servers.server_code` 값. 예: `GLOBAL`·`KR1` |
+| `serverCode` | 운영 콘솔 **게임 설정 › 게임 서버**에서 만든 서버 코드. 예: `GLOBAL`·`KR1` |
 
 **에러 코드**
 
@@ -43,5 +43,5 @@ public async void OnClickEnterServer(string serverCode)
 ```
 
 ::: warning 로그인 전에 호출하세요
-저장한 코드는 **로그인할 때** 계정 이주에 쓰입니다. 이미 로그인한 상태에서 바꾸면 다음 로그인부터 적용됩니다.
+저장한 코드는 **로그인할 때** 계정을 그 서버로 옮기는 데 쓰입니다. 이미 로그인한 상태에서 바꾸면 다음 로그인부터 적용됩니다.
 :::

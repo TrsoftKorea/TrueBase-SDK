@@ -17,7 +17,7 @@ Package Manager에서 `com.unity.purchasing`을 설치합니다. **5.1 이상의
 | 스토어 | 준비 |
 |--------|------|
 | Google&nbsp;Play | 할 것이 없습니다. 하루 한 번 자동으로 확인합니다 |
-| App&nbsp;Store | App Store Connect에 알림 주소 등록. 환불이 생기면 애플이 바로 알려 줍니다. 플레이어가 게임을 열기 전에 환불돼 결제 기록보다 알림이 먼저 와도, 결제가 기록될 때 환불로 표시됩니다 |
+| App&nbsp;Store | App Store Connect에 알림 주소 등록. 환불이 생기면 Apple이 바로 알려 줍니다. 플레이어가 게임을 열기 전에 환불돼 결제 기록보다 알림이 먼저 와도, 결제가 기록될 때 환불로 표시됩니다 |
 
 App Store Connect에서 앱을 고르고 **일반 > 앱 정보 > App Store Server Notifications**로 갑니다. **Production Server URL**과 **Sandbox Server URL**에 아래 주소를 넣고 **Version 2**를 고릅니다.
 
@@ -47,5 +47,5 @@ Google&nbsp;Play의 프로모션 코드나 광고 보상으로 받은 무료 결
 운영 콘솔 **구매 내역** 위쪽의 **결제 종류**에서 **라이브**·**테스트**를 골라 둘을 나눠 봅니다.
 
 ::: info 이 기능 전의 결제
-테스트 여부는 결제를 검증할 때 저장합니다. 그 전에 기록된 Google&nbsp;Play 결제는 하루 한 번 도는 환불 확인 때 구글에 다시 물어 채웁니다. 구글이 답하지 않은 결제와 그 전의 App&nbsp;Store 결제는 테스트인지 알 수 없어 실제 결제로 세고, 라이브 쪽에 보입니다.
+테스트 여부는 결제를 검증할 때 저장합니다. 그 전에 기록된 Google&nbsp;Play 결제는 하루 한 번 도는 환불 확인 때 Google에 다시 물어 채웁니다. Google이 답하지 않은 결제와 그 전의 App&nbsp;Store 결제는 테스트인지 알 수 없어 실제 결제로 세고, 라이브 쪽에 보입니다.
 :::

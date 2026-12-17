@@ -30,7 +30,7 @@ else
 |--------|------|
 | `SupabaseReason.AppleSignInCancelled` | 플레이어가 로그인 창을 직접 닫았습니다. Android는 로그인을 마치지 않고 브라우저에서 게임으로 돌아온 경우입니다 |
 | `SupabaseReason.AppleSignInUnsupportedPlatform` | 에디터처럼 지원하지 않는 환경입니다. iOS·Android 실기기 빌드에서 동작합니다 |
-| `SupabaseReason.AnonymousRequiresLink` | 익명 세션입니다. 연동은 [게스트 연동](/guide/social/apple/link)을 쓰세요 |
+| `SupabaseReason.AnonymousRequiresLink` | 게스트로 로그인한 상태입니다. 연동은 [게스트 연동](/guide/social/apple/link)을 쓰세요 |
 | `SupabaseReason.UserBanned` | 차단된 계정입니다. 자세한 내용은 `result.BanInfo`에 있습니다 |
 
 **실사용 예시**

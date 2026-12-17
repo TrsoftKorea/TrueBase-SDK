@@ -1,12 +1,12 @@
 # 로그인 후 상태
 
-익명·소셜·자동 로그인 등 어떤 방식으로 로그인했든, 로그인이 성공하면 아래 프로퍼티를 바로 사용할 수 있습니다. 세션에서 파생되는 라이브 값이라 언제 읽어도 정확합니다.
+로그인한 뒤에는 아래 프로퍼티로 지금 상태를 확인합니다. 언제 읽어도 지금 값이 나옵니다.
 
 | 프로퍼티 | 설명 |
 |---------|------|
 | `Supabase.IsLoggedIn` | 현재 로그인 여부 |
-| `Supabase.UserId` | 현재 로그인 계정의 `auth.users.id` 값 |
-| `Supabase.IsAnonymous` | 익명 로그인 여부 |
+| `Supabase.UserId` | 지금 로그인한 계정의 [계정 ID](/guide/account/ids). 플레이어 ID가 아닙니다 |
+| `Supabase.IsAnonymous` | 게스트 계정인지 |
 | `Supabase.IsLinkedWithGoogle` | Google 연동 여부 |
 | `Supabase.IsLinkedWithApple` | Apple 연동 여부 |
 

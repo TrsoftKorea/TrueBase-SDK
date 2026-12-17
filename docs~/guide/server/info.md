@@ -4,7 +4,7 @@
 Task<SupabaseResult<ServerInfo>> Supabase.GetServerInfoAsync()
 ```
 
-DB 컬럼 `user_profiles.server_id`에 기록된 내 서버에 대응하는 서버 코드를 조회합니다. 서버 배정은 로그인 시 자동으로 동기화됩니다.
+내 계정이 배정된 서버를 조회합니다. 로그인할 때 기기에서 고른 서버로 저절로 맞춰집니다.
 
 ```csharp
 var info = await Supabase.GetServerInfoAsync();

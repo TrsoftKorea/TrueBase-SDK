@@ -25,7 +25,7 @@ if (!result.IsSuccess)
 사유가 있는 결과는 항상 `IsSuccess`가 false입니다. 그래야 호출자가 `Reason`을 확인할 수 있기 때문입니다. 예를 들어 저장할 변경분이 없어 전송을 건너뛴 경우도 `UserSaveNoChanges` 사유의 실패로 돌아옵니다. 실패라고 해서 모두 오류인 것은 아니므로, 이런 사유는 `Reason`으로 걸러 정상 흐름으로 처리하세요.
 :::
 
-## 공통 · 세션
+## 공통 · 세션 {#common}
 
 아래 사유는 여러 호출에 두루 생길 수 있어 함수별 **에러 코드** 표에 다시 적지 않습니다. 로그인·세션 사유는 로그인이 필요한 호출에서, 네트워크·요청 제한 사유는 모든 호출에서 생깁니다.
 
@@ -67,15 +67,15 @@ bool Handle(SupabaseResult result)
 | `Maintenance` | 서버 점검 중입니다. 운영 콘솔 **설정 › 접속**에서 점검 통과를 켠 계정만 들어갈 수 있습니다 |
 | `UpdateRequired` | 앱 버전이 운영 콘솔 **설정 › 접속**의 최소 버전보다 낮습니다. **설정 › 접속**에서 버전 통과를 켠 계정만 들어갈 수 있습니다 |
 | `IdentityAlreadyLinked` | 연동하려는 소셜 계정이 이미 다른 게임 계정에 연결되어 있습니다 |
-| `IdTokenInvalid` | 인증 서버가 구글·애플 ID 토큰을 받지 않았습니다. 토큰이 깨졌거나 만료됐거나, 다른 앱(클라이언트 ID)용이거나 nonce 가 맞지 않습니다 |
-| `SignedInNonAnonymous` | 비익명 계정으로 로그인 중입니다. 먼저 `SignOutFullyAsync`를 호출하세요 |
-| `AnonymousRequired` | 익명 세션이 필요한 작업입니다 |
-| `AnonymousRequiresLink` | 익명 세션에서는 `Link*` 메서드를 사용해야 합니다 |
-| `AnonymousSessionTokenMissing` | 익명 세션 토큰이 없습니다. 다시 로그인해야 합니다 |
+| `IdTokenInvalid` | 인증 서버가 Google·Apple ID 토큰을 받지 않았습니다. 토큰이 깨졌거나 만료됐거나, 다른 앱(클라이언트 ID)용이거나 nonce 가 맞지 않습니다 |
+| `SignedInNonAnonymous` | 소셜 계정으로 로그인 중입니다. 먼저 `SignOutFullyAsync`를 호출하세요 |
+| `AnonymousRequired` | 게스트로 로그인해야 하는 작업입니다 |
+| `AnonymousRequiresLink` | 게스트로 로그인한 상태에서는 `Link*` 메서드를 사용해야 합니다 |
+| `AnonymousSessionTokenMissing` | 게스트 로그인 토큰이 없습니다. 다시 로그인해야 합니다 |
 | `RestoreSessionFailed` | 저장된 세션 복원에 실패했습니다 |
 | `AutoLoginNoToken` | 자동 로그인이 차단되었거나 저장된 토큰이 없습니다 |
 | `AutoLoginFailed` | 앱 시작 자동 로그인에 실패했습니다 |
-| `AfterAutoLoginFailed` | 자동 로그인 후처리 훅이 실패를 반환했습니다 |
+| `AfterAutoLoginFailed` | 로그인은 됐지만 그 뒤에 SDK가 이어서 하는 준비가 실패했습니다 |
 | `InvalidSignInMethod` | 지원하지 않는 로그인 방식입니다 |
 
 ## 연동 해제
@@ -97,7 +97,7 @@ bool Handle(SupabaseResult result)
 | `GoogleSignInFailed` | Google 로그인 처리 중 오류가 났습니다 |
 | `GoogleIdTokenEmpty` | Google ID 토큰을 획득하지 못했습니다 |
 | `GoogleLinkFailed` | Supabase Google identity 연동에 실패했습니다 |
-| `GoogleLinkNotCleared` | Google 연동 후 익명 플래그가 해제되지 않았습니다 |
+| `GoogleLinkNotCleared` | Google 연동 후 게스트 표시가 풀리지 않았습니다 |
 | `GoogleProviderNull` | Google 로그인 프로바이더가 null입니다 |
 | `GoogleResultNull` | Google 로그인 결과가 null입니다 |
 
@@ -109,8 +109,8 @@ bool Handle(SupabaseResult result)
 | `AppleSignInCancelled` | 플레이어가 Apple 로그인 화면을 직접 닫았습니다. Android는 로그인을 마치지 않고 브라우저에서 게임으로 돌아온 경우입니다 |
 | `AppleSignInUnsupportedPlatform` | 현재 플랫폼에서는 Apple 로그인을 지원하지 않습니다 |
 | `AppleLinkFailed` | Supabase Apple identity 연동에 실패했습니다 |
-| `AppleLinkNotCleared` | Apple 연동 후 익명 플래그가 해제되지 않았습니다 |
-| `PlayNanooBrowserAppleUnsupported` | PlayNANOO 연동 중인데 플레이나누 샘플이 오래돼 Android Apple 로그인 창을 열 수 없습니다. 샘플을 다시 가져오세요 |
+| `AppleLinkNotCleared` | Apple 연동 후 게스트 표시가 풀리지 않았습니다 |
+| `PlayNanooBrowserAppleUnsupported` | 플레이나누 연동 중인데 플레이나누 샘플이 오래돼 Android Apple 로그인 창을 열 수 없습니다. 샘플을 다시 가져오세요 |
 
 ## 웹 OAuth
 
@@ -140,7 +140,7 @@ bool Handle(SupabaseResult result)
 | Reason | 설명 |
 |--------|------|
 | `WithdrawalDeleted` | 계정이 탈퇴 처리되어 재로그인이 필요합니다 |
-| `WithdrawalGateBlocked` | 탈퇴 예약 게이트에 의해 로그인이 차단되었습니다 |
+| `WithdrawalGateBlocked` | 탈퇴를 예약한 계정이라 로그인이 막혔습니다 |
 | `WithdrawalCancelTokenEmpty` | 탈퇴 취소 토큰이 비어있습니다 |
 | `WithdrawalCancelTokenExpired` | 탈퇴 취소 토큰의 유효 시간이 지났습니다. 다시 로그인하면 새 토큰을 받습니다 |
 | `WithdrawalCancelJwtVerifyMustBeOff` | 서버 설정 문제로 취소 요청이 거절됐습니다. 게임 코드로는 고칠 수 없으니 SDK 제공 측에 알려 주세요 |
@@ -153,7 +153,7 @@ bool Handle(SupabaseResult result)
 
 | Reason | 설명 |
 |--------|------|
-| `SelectColumnsEmpty` | SELECT 컬럼이 지정되지 않았습니다 |
+| `SelectColumnsEmpty` | 불러올 필드가 지정되지 않았습니다 |
 | `UserSaveNotReady` | 세이브 클래스가 아직 초기화되지 않았습니다. 로그인·로드 전에 호출하면 이렇게 됩니다 |
 | `UserSaveNoChanges` | 변경된 값이 없어 전송을 건너뛰었습니다. 오류가 아니라 보낼 것이 없었다는 뜻입니다 |
 | `UserSaveCopyNotAllowed` | 데이터 복사 권한이 없는 계정입니다. 운영 콘솔의 테스트 플레이어에서 권한을 켜세요 |
@@ -191,7 +191,7 @@ bool Handle(SupabaseResult result)
 | Reason | 설명 |
 |--------|------|
 | `IapProductIdsEmpty` | IAP 초기화에 전달된 상품 ID 목록이 비어 있습니다 |
-| `IapDisposed` | 이미 Dispose된 IAP 파사드입니다 |
+| `IapDisposed` | 이미 `Dispose()`한 결제 객체입니다 |
 | `IapServicesInitFailed` | Unity Services 초기화에 실패했습니다 |
 | `IapInitTimeout` | IAP 초기화가 제한 시간 내에 완료되지 않았습니다 |
 | `IapStoreConnectFailed` | Google Play에 연결하지 못했습니다. 기기에 스토어 계정이 없거나 네트워크가 끊긴 경우입니다 |
@@ -325,7 +325,7 @@ bool Handle(SupabaseResult result)
 | `PushUnsupportedPlatform` | 에디터·PC처럼 푸시를 쓸 수 없는 환경입니다. Android·iOS 기기에서만 됩니다 |
 | `PushNotConfigured` | `SupabaseSettings`의 푸시 알림 사용이나 Firebase 값이 비어 있거나, 빌드에 푸시 부품이 들어가지 않았습니다 |
 | `PushPermissionDenied` | 플레이어가 기기의 알림 권한을 허용하지 않았습니다 |
-| `PushTokenUnavailable` | 기기에서 푸시 주소를 받지 못했습니다. 네트워크·Google Play 서비스·애플 등록 실패일 수 있습니다 |
+| `PushTokenUnavailable` | 기기에서 푸시 주소를 받지 못했습니다. 네트워크·Google Play 서비스·Apple 등록 실패일 수 있습니다 |
 | `PushTokenInvalid` | 서버가 기기 푸시 주소의 형식을 거절했습니다. SDK 쪽 오류입니다 |
 | `PushNightRequiresAdConsent` | 광고 수신에 동의하지 않은 플레이어의 야간 수신 동의만 켜려 했습니다. 광고 수신 동의와 함께 받습니다 |
 | `ProfileNotFound` | 로그인한 계정의 플레이어 프로필이 없습니다. 로그인 후처리가 끝난 뒤 다시 부릅니다 |

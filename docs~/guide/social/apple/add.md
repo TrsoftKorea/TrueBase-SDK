@@ -4,7 +4,7 @@
 Task<SupabaseResult> Supabase.LinkAppleNativeAsync()
 ```
 
-이미 로그인된 계정에 Apple 계정을 추가로 연동하며, 익명 계정도 가능합니다. iOS는 Apple 로그인 창, Android는 브라우저로 연동합니다. [대시보드 설정](/guide/social/apple/setup)을 먼저 완료하세요.
+이미 로그인된 계정에 Apple 계정을 추가로 연동하며, 게스트 계정도 가능합니다. iOS는 Apple 로그인 창, Android는 브라우저로 연동합니다. [대시보드 설정](/guide/social/apple/setup)을 먼저 완료하세요.
 
 ```csharp
 var result = await Supabase.LinkAppleNativeAsync();

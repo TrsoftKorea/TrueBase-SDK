@@ -40,7 +40,7 @@ namespace SdkAudit
             "[R21 원문사유]",
             "[R23 옛빌드호환]", "[R23 기준누락]", "[R23 이유없음]", "[R23 뽑기고장]",
             "[R22 제목]", "[R22 예제순서]", "[R22 예제없음]", "[R22 에러표]", "[R22 프로퍼티표]", "[R22 반환]",
-            "[R22 표줄표]", "[R22 링크]", "[R22 용어]", "[R22 라벨쌍점]", "[R22 설명길이]", "[R22 실사용없음]", "[R22 실사용순서]",
+            "[R22 표줄표]", "[R22 링크]", "[R22 용어]", "[R22 라벨쌍점]", "[R22 설명길이]", "[R22 긴문단]", "[R22 실사용없음]", "[R22 실사용순서]",
             "[R22 상자위치]", "[R22 반환없음]", "[R22 개요메서드]", "[R22 내역제목]", "[R22 반환빠짐]", "[R22 부호이음]",
         };
 
@@ -125,7 +125,7 @@ namespace SdkAudit
                 {
                     ("[R22 에러표]", "첫 칸"), ("[R22 에러표]", "문장으로"),
                     ("[R22 프로퍼티표]", "점을"), ("[R22 프로퍼티표]", "타입 칸"),
-                    ("[R22 용어]", "'Retool'"), ("[R22 용어]", "'어드민'"), ("[R22 용어]", "'유저'"), ("[R22 용어]", "'메일'"), ("[R22 용어]", "'새 판'"), ("[R22 용어]", "'생성기 열쇠'"), ("[R22 용어]", "'쿠폰 번호'"), ("[R22 용어]", "'다음 쪽'"), ("[R22 용어]", "'내려받'"), ("[R22 용어]", "'그림을 붙'"),
+                    ("[R22 용어]", "'Retool'"), ("[R22 용어]", "'어드민'"), ("[R22 용어]", "'유저'"), ("[R22 용어]", "'메일'"), ("[R22 용어]", "'새 판'"), ("[R22 용어]", "'생성기 열쇠'"), ("[R22 용어]", "'쿠폰 번호'"), ("[R22 용어]", "'다음 쪽'"), ("[R22 용어]", "'내려받'"), ("[R22 용어]", "'그림을 붙'"), ("[R22 용어]", "'구글'"), ("[R22 용어]", "'애플'"), ("[R22 용어]", "'안드로이드'"), ("[R22 용어]", "'PlayNANOO'"), ("[R22 용어]", "'쿨타임'"), ("[R22 용어]", "'Remote Config'"), ("[R22 용어]", "'익명 세션'"), ("[R22 용어]", "'SK1'"), ("[R22 용어]", "'파사드'"),
                     ("[R22 서버작업]", "'install.sql'"), ("[R22 서버작업]", "'SQL Editor'"),
                 })
                     if (!late.Any(f => f.StartsWith(tag, StringComparison.Ordinal) && f.Contains(part)))
@@ -249,7 +249,7 @@ class Example { void M() { Supabase.NoSuchMemberAsync(); } }");
             Write(root, "docs~/guide/style/late-example.md", "# 다른 제목\n\n```csharp\nTask<SupabaseResult<int>> Supabase.RealApiAsync()\n```\n\n"
                 + "하나입니다. 둘입니다. 셋입니다. 넷입니다.\n\n**반환**\n\n`.Data`에 개수가 담깁니다.\n\n**에러 코드**\n\n| Reason | 설명 |\n|--------|------|\n"
                 + "| `mail_not_found` | 없는 우편 |\n\n| 프로퍼티 | 타입 | 설명 |\n|---|---|---|\n| `.Count` | int | 개수 — 설명 |\n\n"
-                + "```csharp\nvar r = await Supabase.RealApiAsync();\nDebug.LogError(\"install.sql 설치를 확인하세요\");\n```\n\n**사전 준비:** [다른 곳](./other)을 보세요. SQL Editor 에서 보냅니다. 유저가 메일을 Retool 에서 받고 어드민이 보냅니다. 새 판이 나오면 이긴 판을 셉니다. 생성기 열쇠로 쿠폰 번호를 다음 쪽에서 내려받고 그림을 붙입니다.\n");
+                + "```csharp\nvar r = await Supabase.RealApiAsync();\nDebug.LogError(\"install.sql 설치를 확인하세요\");\n```\n\n**사전 준비:** [다른 곳](./other)을 보세요. SQL Editor 에서 보냅니다. 유저가 메일을 Retool 에서 받고 어드민이 보냅니다. 새 판이 나오면 이긴 판을 셉니다. 생성기 열쇠로 쿠폰 번호를 다음 쪽에서 내려받고 그림을 붙입니다. 구글과 애플, 안드로이드의 PlayNANOO 는 쿨타임과 Remote Config 를 익명 세션의 SK1 파사드로 읽습니다.\n\n" + new string('가', 251) + "\n");
             // 목록 안에 들여 쓴 표, 제목 뒤에 ::: 상자가 먼저 오는 함수 페이지(예제가 표 뒤).
             Write(root, "docs~/guide/style/indented.md", "# 들여 쓴 표\n\n1. 단계\n\n   | 열 | 내용 |\n   |----|------|\n   | a | 줄표 — 남음 |\n");
             Write(root, "docs~/guide/style/box-first.md", "# 상자 먼저\n\n::: info 먼저\n안내\n:::\n\n```csharp\nTask<SupabaseResult> Supabase.RealApiAsync()\n```\n\n설명입니다.\n\n"
@@ -272,7 +272,7 @@ class Example { void M() { Supabase.NoSuchMemberAsync(); } }");
             Write(root, "Runtime/Core/Data/FixtureModel.cs", "namespace TrueBase.Core { public sealed class FixtureModel { public string A { get; set; } public int B { get; set; } } }");
             Write(root, "docs~/guide/style/return-table.md", "# 반환 표\n\n**반환**\n\n`.Data`는 `FixtureModel`입니다.\n\n| 프로퍼티 | 타입 | 설명 |\n|---|---|---|\n| `A` | `string` | 가 |\n");
             Write(root, "docs~/guide/style/good.md", "# 잘 쓴 페이지\n\n```csharp\nTask<SupabaseResult<int>> Supabase.RealApiAsync()\n```\n\n"
-                + "개수를 읽습니다.\n\n```csharp\nvar r = await Supabase.RealApiAsync();\n```\n\n**반환**\n\n`.Data`는 `int`입니다.\n\n"
+                + "개수를 읽습니다. 「구글 플레이」를 고른 애플리케이션입니다.\n\n```csharp\nvar r = await Supabase.RealApiAsync();\n```\n\n**반환**\n\n`.Data`는 `int`입니다.\n\n| 이름 | " + new string('나', 300) + " |\n|---|---|\n| a | b |\n\n"
                 + "| 프로퍼티 | 타입 | 설명 |\n|---|---|---|\n| `Count` | `int` | 개수 |\n\n**에러 코드**\n\n| Reason | 설명 |\n|--------|------|\n"
                 + "| `SupabaseReason.RealReason` | 없는 우편입니다 |\n\n**실사용 예시**\n\n버튼에서 부릅니다.\n\n```csharp\npublic async void OnClick() => await Supabase.RealApiAsync();\n```\n\n유저 데이터·유저 ID·`유저`와 이메일, [같은 곳](#a)·[다른 곳](/guide/x)·[밖](https://x.y)·![그림](./a.png)은 괜찮습니다.\n");
 

@@ -94,7 +94,7 @@ public void OnClickCloseChat()
 |---------|------|------|
 | `Id` | `long` | 조회 커서. 채널을 가리지 않고 시간순으로 증가합니다 |
 | `ChannelCode` | `string` | 어느 채널의 메시지인지 |
-| `AccountId` | `string` | 보낸 사람의 계정 |
+| `AccountId` | `string` | 보낸 사람의 [계정 ID](/guide/account/ids) |
 | `UserId` | `string` | 보낸 사람의 플레이어 ID |
 | `DisplayName` | `string` | 보낸 시점의 닉네임 |
 | `Content` | `string` | 본문. `Deleted`가 true면 null |

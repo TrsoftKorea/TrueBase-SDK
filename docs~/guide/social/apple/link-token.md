@@ -7,7 +7,7 @@ Task<SupabaseResult> Supabase.LinkAppleToGuestWithIdTokenAsync(
     string authorizationCode = null)
 ```
 
-이미 가진 Apple ID 토큰으로 익명(게스트) 계정에 Apple 계정을 연동합니다. 일반적으로는 [Apple 게스트 연동](/guide/social/apple/link)을 쓰세요. 기존 계정의 데이터는 그대로 이어집니다.
+이미 가진 Apple ID 토큰으로 게스트 계정에 Apple 계정을 연동합니다. 일반적으로는 [Apple 게스트 연동](/guide/social/apple/link)을 쓰세요. 기존 계정의 데이터는 그대로 이어집니다.
 
 ```csharp
 var result = await Supabase.LinkAppleToGuestWithIdTokenAsync(idToken, rawNonce, authorizationCode);
@@ -34,9 +34,9 @@ else
 
 | Reason | 설명 |
 |--------|------|
-| `SupabaseReason.AnonymousRequired` | 익명 세션이 아닙니다 |
+| `SupabaseReason.AnonymousRequired` | 게스트로 로그인한 상태가 아닙니다 |
 | `SupabaseReason.AppleIdTokenEmpty` | 넘긴 ID 토큰이 비어 있습니다 |
-| `SupabaseReason.AnonymousSessionTokenMissing` | 익명 세션 토큰이 없습니다. 다시 로그인해야 합니다 |
+| `SupabaseReason.AnonymousSessionTokenMissing` | 게스트 로그인 토큰이 없습니다. 다시 로그인해야 합니다 |
 | `SupabaseReason.AppleLinkFailed` | Apple 연동에 실패했습니다 |
 | `SupabaseReason.IdentityAlreadyLinked` | 이 Apple 계정은 이미 다른 게임 계정에 연결되어 있습니다 |
 | `SupabaseReason.IdTokenInvalid` | 인증 서버가 ID 토큰을 받지 않았습니다. 토큰이 깨졌거나 만료됐거나 nonce가 맞지 않습니다 |
@@ -63,5 +63,5 @@ public async void OnAppleCredential(string idToken, string rawNonce, string auth
 ```
 
 ::: warning
-익명 세션에서만 호출하세요.
+게스트로 로그인한 상태에서만 호출하세요.
 :::

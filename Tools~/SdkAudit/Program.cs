@@ -25,6 +25,13 @@ if (args.Length > 0 && args[0] == "--contract-history")
 if (args.Length > 1 && args[0] == "--check-migration")
     return ClientContractRules.CheckMigration(root, args[1]);
 
+// 모르는 인자는 거절한다 — 그냥 두면 보통 검사가 돌아 "통과"처럼 보인다(--self-test 오타, 2026-12-17).
+if (args.Length > 0 && args[0] != "--if-changed")
+{
+    Console.WriteLine($"오류: 모르는 인자 '{string.Join(" ", args)}'. 쓸 수 있는 것: --selftest, --if-changed, --update-contract, --contract-history, --check-migration <파일>");
+    return 1;
+}
+
 // 훅에서 매 턴 부르기 위한 모드. 검사 대상 경로가 바뀌지 않았으면 아무 일도 하지 않는다.
 // 조건 판정을 셸이 아니라 여기서 하는 이유는 플랫폼마다 훅 셸이 달라서다.
 if (args.Length > 0 && args[0] == "--if-changed" && !ChangeGate.HasRelevantChange(root))

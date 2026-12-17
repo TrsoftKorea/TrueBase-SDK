@@ -4,6 +4,7 @@
 
 <div class="tb-cards">
 
+- [**계정 ID와 플레이어 ID**<br><small>함수에 어느 ID를 넣을지</small>](/guide/account/ids)
 - [**닉네임**<br><small>플레이어 이름 정하기</small>](/guide/display-name/nickname/)
 - [**공개 프로필**<br><small>다른 플레이어 정보 보기</small>](/guide/display-name/profile)
 - [**탈퇴 처리**<br><small>계정 삭제와 그 취소</small>](/guide/withdrawal/)

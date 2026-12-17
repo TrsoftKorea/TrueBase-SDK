@@ -34,7 +34,8 @@ if (result.IsSuccess)
 | 프로퍼티 | 타입 | 설명 |
 |---------|------|------|
 | `Rank` | `int` | 순위. 동점이면 먼저 도달한 쪽이 위 |
-| `AccountId` | `string` | 계정 ID |
+| `AccountId` | `string` | [계정 ID](/guide/account/ids) |
+| `UserId` | `string` | 플레이어 ID. [공개 프로필 조회](/guide/display-name/profile)에 씁니다 |
 | `DisplayName` | `string` | 현재 닉네임. 없으면 `null` |
 | `Score` | `double` | 점수 |
 | `RotationCount` | `int` | 회차 |

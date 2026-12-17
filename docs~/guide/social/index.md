@@ -4,7 +4,7 @@
 
 <div class="tb-cards">
 
-- [**Google**<br><small>구글 계정으로 로그인·연동</small>](/guide/social/google/)
-- [**Apple**<br><small>애플 계정으로 로그인·연동</small>](/guide/social/apple/)
+- [**Google**<br><small>Google 계정으로 로그인·연동</small>](/guide/social/google/)
+- [**Apple**<br><small>Apple 계정으로 로그인·연동</small>](/guide/social/apple/)
 
 </div>
