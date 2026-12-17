@@ -19511,6 +19511,30 @@ create trigger trg_push_on_lobby_invite
   after insert or update of status on public.match_lobby_members
   for each row execute function public.ts_push_on_lobby_invite();
 
+-- 탈퇴를 예약한 계정의 기기 등록은 지운다 — 게임·웹·플레이나누 어느 길로 신청해도 유예 동안 그 기기로 알림이 가지 않게.
+-- 취소하고 다시 로그인하면 게임이 실행할 때마다 등록하므로 다시 온다.
+create or replace function public.ts_push_on_withdrawal()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.push_devices where account_id = new.account_id;
+  return null;
+exception when others then
+  -- 알림 쪽 실패가 탈퇴 신청을 막지 않는다.
+  raise warning 'ts_push_on_withdrawal: %', sqlerrm;
+  return null;
+end;
+$$;
+revoke all on function public.ts_push_on_withdrawal() from public, anon, authenticated;
+drop trigger if exists trg_push_on_withdrawal on public.user_profiles;
+create trigger trg_push_on_withdrawal
+  after update of withdrawn_at on public.user_profiles
+  for each row when (old.withdrawn_at is null and new.withdrawn_at is not null)
+  execute function public.ts_push_on_withdrawal();
+
 -- 계정이 지워지면 수신 설정은 9절 ts_closed_accounts_cleanup 이, 기기는 외래 키가 지운다.
 drop trigger if exists trg_push_on_account_deleted on public.user_profiles;
 drop function if exists public.ts_push_on_account_deleted();

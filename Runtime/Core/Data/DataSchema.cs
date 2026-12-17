@@ -460,30 +460,47 @@ namespace TrueBase.Core.Data
         /// <summary>
         /// 지금 값을 기준점으로 남깁니다. 컬렉션은 원소를 공유한 채 그릇만 복사하고 나머지는 그대로 담아,
         /// <see cref="ExtractChangedSince{T}"/>가 그 뒤에 새로 넣은 것을 가려낼 수 있게 합니다. 저장·비교용 복사본이 아닙니다.
+        /// <para>일반 컬렉션·클래스가 처음 값 그대로면 null 로 남깁니다 — 그 계정의 데이터가 없는 칸이라 제자리에서 고친 것도 게임이 넣은 값입니다.</para>
         /// </summary>
         internal static T CaptureBaseline<T>(T src) where T : class, new()
         {
             var dst = new T();
+            var blank = new T();
             foreach (var m in GetMappedMembers(typeof(T)))
             {
                 var value = GetValue(m, src);
-                TrySetValue(m, dst, value is IInitialValueCollection c ? c.ShallowCopy() : value);
+                if (value is IInitialValueCollection c) value = c.ShallowCopy();
+                else if (MemberValueType(m)?.IsValueType != true && IsBlankValue(value, GetValue(m, blank))) value = null;
+                TrySetValue(m, dst, value);
             }
             return dst;
         }
 
+        // 새 Row 의 값과 내용이 같은지. 비교할 수 없으면 값이 든 것으로 본다.
+        private static bool IsBlankValue(object value, object blank)
+        {
+            if (value == null) return true;
+            if (blank == null) return false;
+            if (value is string) return value.Equals(blank);
+            try { return JsonValueEquals(value, blank); }
+            catch { return false; }
+        }
+
         /// <summary>
         /// <paramref name="current"/>에서 <paramref name="baseline"/> 이후 게임이 넣은 <b>참조 타입 컬럼</b> 값만 담은 Row를 만듭니다.
-        /// 나머지는 <c>new T()</c>의 값입니다. 로드 전 초기값으로 쓸 값에 그 계정의 서버 데이터가 섞이지 않게 합니다.
+        /// 나머지 참조 타입 칸은 null 입니다. 로드 전 초기값으로 쓸 값에 그 계정의 서버 데이터가 섞이지 않게 합니다.
         /// </summary>
+        /// <param name="baseline"><see cref="CaptureBaseline{T}"/>의 결과. null 이면 서버 값이 들어온 적이 없는 것이라 처음 값과 다른 칸을 모두 담습니다.</param>
         internal static T ExtractChangedSince<T>(T current, T baseline) where T : class, new()
         {
             var dst = new T();
+            var blank = new T();
             foreach (var m in GetMappedMembers(typeof(T)))
             {
                 var mt = MemberValueType(m);
                 if (mt != null && mt.IsValueType) continue; // 값 타입은 초기값으로 쓰지 않는다
 
+                TrySetValue(m, dst, null);
                 var now = GetValue(m, current);
                 var before = GetValue(m, baseline);
                 if (now is IInitialValueCollection c && before is IInitialValueCollection)
@@ -492,7 +509,7 @@ namespace TrueBase.Core.Data
                     changed.KeepOnlyChangedSince(before);
                     TrySetValue(m, dst, changed);
                 }
-                else if (now != null && !(now is string ? now.Equals(before) : ReferenceEquals(now, before)))
+                else if (!IsBlankValue(now, GetValue(m, blank)) && !(now is string ? now.Equals(before) : ReferenceEquals(now, before)))
                 {
                     TrySetValue(m, dst, now);
                 }

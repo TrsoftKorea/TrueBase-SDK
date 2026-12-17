@@ -63,6 +63,9 @@ namespace TrueBase.Unity
             var result = await svc.UpsertSessionTokenAsync(accessToken, accountId, pending.Trim());
             if (result == null || !result.IsSuccess || SupabaseSDK.Session?.User?.Id != accountId)
                 return;
+            // 기다리는 사이 로그아웃했다 같은 계정으로 다시 로그인했으면 새 로그인이 정한 토큰이 있다 — 옛 토큰을 적으면 서버와 어긋나 중복 로그인으로 끊긴다.
+            if (PlayerPrefs.GetString(pendingKey, "") != pending)
+                return;
 
             PlayerPrefs.SetString(SupabaseSDK.SessionTokenPlayerPrefsKeyPrefix + accountId, pending.Trim());
             PlayerPrefs.DeleteKey(pendingKey);

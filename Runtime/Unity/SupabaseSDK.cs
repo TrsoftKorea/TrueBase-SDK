@@ -279,14 +279,17 @@ namespace TrueBase.Unity
             Apple = 3
         }
 
-        /// <summary>익명 복구 RPC 경로 결과. GateBlocked/GuardFailed/Banned 시 새 익명 가입을 하면 안 된다.</summary>
+        /// <summary>익명 복구 RPC 경로 결과. GateBlocked/GuardFailed/Banned/Unavailable 시 새 익명 가입을 하면 안 된다.</summary>
         private enum AnonymousRecoveryKind
         {
             None,
             Restored,
             GateBlocked,
             GuardFailed,
-            Banned
+            Banned,
+
+            /// <summary>통신 실패로 복구할 계정이 있는지 묻지 못했다. 새 익명 가입을 하면 안 된다.</summary>
+            Unavailable
         }
 
         private readonly struct AnonymousRecoveryResult
@@ -594,6 +597,12 @@ namespace TrueBase.Unity
                 if (IsAnonymousSession(r.Data))
                     _ = TryUpsertAnonymousRecoveryTokenAsync(r.Data, detached: true);
             }
+            // 로그아웃이 이 갱신을 기다리다 포기했다(SignOutRefreshWaitMs). 복구 쪽지에 적힌 옛 토큰은 방금 폐기됐으니 새 토큰으로 바꾼다 —
+            // 안 바꾸면 다음 게스트 로그인이 이 계정으로 못 돌아온다.
+            else if (r.IsSuccess && _currentSession == null && IsAnonymousSession(r.Data))
+            {
+                _ = TryUpsertAnonymousRecoveryTokenAsync(r.Data, detached: true);
+            }
 
             // 시작이 아니라 끝난 시각부터 센다 — 느린 네트워크에서 갱신 하나가 수십 초 걸린다.
             // 로그아웃·계정 전환으로 놓아 버린 갱신이면 새 세션의 상태를 덮지 않는다.
@@ -731,6 +740,7 @@ namespace TrueBase.Unity
             if (IsAnonymousSession(_currentSession))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AnonymousRequiresLink);
 
+            await FlushBeforeLeavingAccountAsync();
             var result = await Auth.SignInWithGoogleIdTokenAsync(idToken);
             if (result.IsSuccess && result.Data != null)
             {
@@ -772,6 +782,13 @@ namespace TrueBase.Unity
             return await WithBanInfoAsync(result, "google", idToken, null);
         }
 
+        /// <summary>로그아웃 없이 다른 계정으로 로그인하면 세이브를 비운다 — 그 전에 지금 계정의 안 보낸 변경을 보낸다. 실패해도 로그인은 막지 않는다.</summary>
+        private static async Task FlushBeforeLeavingAccountAsync()
+        {
+            if (IsLoggedIn)
+                await TrySaveAllAsync();
+        }
+
         /// <summary>
         /// 현재 익명 세션에 Google identity를 연동합니다(ID 토큰 직접 전달).
         /// 성공 시 같은 <c>auth.users.id</c>를 유지한 채 갱신된 세션을 받으며, 익명 플래그가 해제되어야 합니다.
@@ -788,6 +805,11 @@ namespace TrueBase.Unity
 
             if (string.IsNullOrWhiteSpace(idToken))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.GoogleIdTokenEmpty);
+
+            // 로그인 창을 띄운 사이나 앱을 내려 둔 사이 토큰이 끝났을 수 있다 — 그대로 보내면 연동이 거절된다.
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<SupabaseSession>.Fail(gate);
 
             var s = _currentSession;
             if (!IsAnonymousSession(s))
@@ -812,6 +834,11 @@ namespace TrueBase.Unity
 
             if (string.IsNullOrWhiteSpace(idToken))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.GoogleIdTokenEmpty);
+
+            // 로그인 창을 띄운 사이나 앱을 내려 둔 사이 토큰이 끝났을 수 있다 — 그대로 보내면 연동이 거절된다.
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<SupabaseSession>.Fail(gate);
 
             var s = _currentSession;
             if (s == null || string.IsNullOrWhiteSpace(s.AccessToken))
@@ -843,11 +870,16 @@ namespace TrueBase.Unity
             if (linked.Data.User == null || linked.Data.User.IsAnonymous)
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.GoogleLinkNotCleared);
 
+            // 기다리는 사이 로그아웃됐거나 다른 계정으로 바뀌었다 — 늦은 응답이 그 상태를 되돌리면 안 된다.
+            if (CurrentAccountId != session.User?.Id)
+                return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.NotSignedIn);
+
             SetSession(linked.Data, SupabaseSessionChangeKind.RestoredOrRefreshed);
             SaveSessionToStorage();
 
             RememberLastSignInMethod(SignInMethodKind.Google);
-            if (deleteAnonymousRecovery)
+            // 쪽지를 지키는 중이면 그것은 이 게스트가 아니라 앞 게스트 것이다 — 지우면 앞 게스트로 돌아갈 길이 사라진다.
+            if (deleteAnonymousRecovery && !KeepExistingAnonymousRecoveryNote)
                 await TryDeleteAnonymousRecoveryForCurrentDeviceAsync();
             var gated = await RunPostSignInStepsAsync(SignInMethodKind.Google);
             if (gated != null)
@@ -999,6 +1031,10 @@ namespace TrueBase.Unity
             if (Auth == null)
                 return SupabaseResult<bool>.Fail(SupabaseErrorCode.NotInitialized);
 
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<bool>.Fail(gate);
+
             var s = _currentSession;
             if (s == null || string.IsNullOrWhiteSpace(s.AccessToken))
                 return SupabaseResult<bool>.Fail(SupabaseErrorCode.NotSignedIn);
@@ -1080,6 +1116,7 @@ namespace TrueBase.Unity
             if (IsAnonymousSession(_currentSession))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AnonymousRequiresLink);
 
+            await FlushBeforeLeavingAccountAsync();
             var result = await Auth.SignInWithAppleIdTokenAsync(idToken, rawNonce);
             if (result.IsSuccess && result.Data != null)
             {
@@ -1124,6 +1161,10 @@ namespace TrueBase.Unity
             if (string.IsNullOrWhiteSpace(idToken))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AppleIdTokenEmpty);
 
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<SupabaseSession>.Fail(gate);
+
             var s = _currentSession;
             if (!IsAnonymousSession(s))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AnonymousRequired);
@@ -1148,6 +1189,10 @@ namespace TrueBase.Unity
 
             if (string.IsNullOrWhiteSpace(idToken))
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AppleIdTokenEmpty);
+
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<SupabaseSession>.Fail(gate);
 
             var s = _currentSession;
             if (s == null || string.IsNullOrWhiteSpace(s.AccessToken))
@@ -1186,6 +1231,10 @@ namespace TrueBase.Unity
             if (linked.Data.User == null || linked.Data.User.IsAnonymous)
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.AppleLinkNotCleared);
 
+            // 기다리는 사이 로그아웃됐거나 다른 계정으로 바뀌었다 — 늦은 응답이 그 상태를 되돌리면 안 된다.
+            if (CurrentAccountId != session.User?.Id)
+                return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.NotSignedIn);
+
             SetSession(linked.Data, SupabaseSessionChangeKind.RestoredOrRefreshed);
             SaveSessionToStorage();
 
@@ -1193,7 +1242,8 @@ namespace TrueBase.Unity
             await StoreAppleAuthorizationCodeAsync(authorizationCode);
 
             RememberLastSignInMethod(SignInMethodKind.Apple);
-            if (deleteAnonymousRecovery)
+            // 쪽지를 지키는 중이면 그것은 이 게스트가 아니라 앞 게스트 것이다 — 지우면 앞 게스트로 돌아갈 길이 사라진다.
+            if (deleteAnonymousRecovery && !KeepExistingAnonymousRecoveryNote)
                 await TryDeleteAnonymousRecoveryForCurrentDeviceAsync();
             var gated = await RunPostSignInStepsAsync(SignInMethodKind.Apple);
             if (gated != null)
@@ -1407,6 +1457,10 @@ namespace TrueBase.Unity
         /// </summary>
         private static async Task<SupabaseResult<SupabaseSession>> LinkAppleAndroidAsync(bool toGuest)
         {
+            var gate = await RefreshIfNearExpiryAsync();
+            if (gate != null)
+                return SupabaseResult<SupabaseSession>.Fail(gate);
+
             var s = _currentSession;
             if (toGuest)
             {
@@ -1645,6 +1699,7 @@ namespace TrueBase.Unity
             if (Auth == null)
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.NotInitialized);
 
+            await FlushBeforeLeavingAccountAsync();
             var result = await ExchangeOAuthRedirectAsync(redirectUrl, codeVerifier);
             if (result.IsSuccess && result.Data != null)
             {
@@ -2403,10 +2458,11 @@ namespace TrueBase.Unity
             var postSignInDone = false;
             if (!_isRecreatingAfterWithdrawalDelete && !IsLoggedIn)
             {
-                var restored = await RestoreSessionAsyncCore(allowRecreateOnDeletion: true);
-                // 탈퇴 예약 확인을 못 끝내 멈췄거나 차단된 계정, 점검 중, 낮은 앱 판 — 아래 복구·신규 가입으로 넘어가면 그 계정을 두고 새 계정이 생긴다.
+                var restored = await RestoreSessionAsyncCore(allowRecreateOnDeletion: true, reportNetworkError: true);
+                // 통신 실패로 갱신을 못 했거나, 탈퇴 예약 확인을 못 끝내 멈췄거나 차단된 계정, 점검 중, 낮은 앱 판 — 아래 복구·신규 가입으로 넘어가면 그 계정을 두고 새 계정이 생긴다.
                 if (restored != null
-                    && (restored.ErrorCode == SupabaseErrorCode.WithdrawalStatusUnconfirmed
+                    && (restored.ErrorCode == SupabaseErrorCode.NetworkError
+                        || restored.ErrorCode == SupabaseErrorCode.WithdrawalStatusUnconfirmed
                         || restored.ErrorCode == SupabaseErrorCode.UserBanned
                         || restored.ErrorCode == SupabaseErrorCode.Maintenance
                         || restored.ErrorCode == SupabaseErrorCode.UpdateRequired))
@@ -2432,6 +2488,8 @@ namespace TrueBase.Unity
                         string.IsNullOrWhiteSpace(recovery.ErrorCode) ? "withdrawal_guard_failed" : recovery.ErrorCode);
                 if (recovery.Kind == AnonymousRecoveryKind.Banned)
                     return SupabaseResult<SupabaseSession>.Fail("user_banned", recovery.BanInfo);
+                if (recovery.Kind == AnonymousRecoveryKind.Unavailable)
+                    return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.NetworkError);
                 if (recovery.Kind == AnonymousRecoveryKind.Restored && IsLoggedIn)
                 {
                     RememberLastSignInMethod(SignInMethodKind.Anonymous);
@@ -4065,6 +4123,11 @@ namespace TrueBase.Unity
             if (_bootstrap?.PublicProfileService == null)
                 return SupabaseResult<bool>.Fail(SupabaseErrorCode.NotInitialized);
 
+            // 유예 안에 취소하면 이어서 플레이한다 — 아래에서 세션을 비우기 전에 안 보낸 변경을 보낸다.
+            await TrySaveAllAsync();
+            if (!IsLoggedIn)
+                return SupabaseResult<bool>.Fail(SupabaseErrorCode.NotSignedIn);
+
             var request = await _bootstrap.PublicProfileService.RequestWithdrawalAsync(_currentSession.AccessToken);
 
             if (request == null || !request.IsSuccess)
@@ -4644,6 +4707,8 @@ namespace TrueBase.Unity
         {
             var accessToken = _currentSession?.AccessToken;
             var accountId = _currentSession?.User?.Id;
+            var sessionToken = LocalSessionTokenFor(accountId)
+                ?? (string.IsNullOrWhiteSpace(accountId) ? null : PlayerPrefs.GetString(SessionTokenPendingPlayerPrefsKeyPrefix + accountId, null));
 
             SupabaseDuplicateSessionCoordinator.StopPolling();
 
@@ -4677,11 +4742,12 @@ namespace TrueBase.Unity
 
             if (deleteUserSessionRow
                 && string.IsNullOrWhiteSpace(accessToken) == false
-                && string.IsNullOrWhiteSpace(accountId) == false)
+                && string.IsNullOrWhiteSpace(accountId) == false
+                && string.IsNullOrWhiteSpace(sessionToken) == false)
             {
                 var svc = _bootstrap?.UserSessionService;
                 if (svc != null)
-                    _ = svc.DeleteMySessionRowAsync(accessToken, accountId);
+                    _ = svc.DeleteMySessionRowAsync(accessToken, accountId, sessionToken);
             }
         }
 
@@ -4795,8 +4861,11 @@ namespace TrueBase.Unity
         /// <summary>저장된 refresh_token으로 세션 복원 후 탈퇴 가드·예약 게이트·프로필 보장을 수행합니다. 갱신 실패 시 저장 토큰을 삭제합니다.</summary>
         /// <param name="allowRecreateOnDeletion">탈퇴 유예 만료로 계정이 삭제 대상일 때 같은 방식으로 새 계정을 자동 생성할지 여부.
         /// 사용자가 직접 누른 로그인 흐름에서만 true, 앱 시작 자동 복원에서는 false(자동 재가입 방지).</param>
+        /// <param name="reportNetworkError">true면 통신 실패로 갱신을 못 했을 때 null 대신 <c>NetworkError</c> 실패를 돌려준다.
+        /// "복원할 계정 없음"과 갈라야 하는 게스트 로그인이 쓴다.</param>
         /// <returns>복원할 토큰이 없거나 토큰 갱신에 실패하면 null. 복원했으면 후처리 결과(게이트가 막았으면 그 실패).</returns>
-        private static async Task<SupabaseResult<SupabaseSession>> RestoreSessionAsyncCore(bool allowRecreateOnDeletion)
+        private static async Task<SupabaseResult<SupabaseSession>> RestoreSessionAsyncCore(
+            bool allowRecreateOnDeletion, bool reportNetworkError = false)
         {
             if (!await EnsureInitializedAsync())
                 return null;
@@ -4841,7 +4910,9 @@ namespace TrueBase.Unity
                 PlayerPrefs.DeleteKey(RefreshTokenKey);
                 PlayerPrefs.DeleteKey(LastAccessTokenKey);
             }
-            return null;
+            return reportNetworkError && result.ErrorCode == SupabaseErrorCode.NetworkError
+                ? SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.NetworkError)
+                : null;
         }
 
         /// <summary><see cref="SupabaseUnityBootstrap.Initialize"/>에서 호출합니다. 서비스 인스턴스를 묶고 캐시를 초기화합니다.</summary>
@@ -5477,6 +5548,9 @@ namespace TrueBase.Unity
 
             var serverCode = GetCurrentServerCode();
             var tokenResult = await svc.TryGetRefreshTokenByFingerprintAsync(fingerprintHash, serverCode);
+            if (tokenResult == null || tokenResult.ErrorCode == SupabaseErrorCode.NetworkError)
+                return new AnonymousRecoveryResult(AnonymousRecoveryKind.Unavailable);
+
             if (tokenResult == null || tokenResult.IsSuccess == false)
             {
                 // 조회 자체가 실패했다 — 쪽지가 있는지조차 모르는 상태라 건드리지 않는다.
@@ -5504,6 +5578,9 @@ namespace TrueBase.Unity
                     var banInfo = string.IsNullOrWhiteSpace(accountId) ? null : await FetchBanInfoAsync(accountId);
                     return new AnonymousRecoveryResult(AnonymousRecoveryKind.Banned, banInfo: banInfo);
                 }
+
+                if (refreshResult?.ErrorCode == SupabaseErrorCode.NetworkError)
+                    return new AnonymousRecoveryResult(AnonymousRecoveryKind.Unavailable);
 
                 // 쪽지는 있었는데 못 썼다. 서버가 거절했다고 확정될 때만 덮어쓰기를 허용한다.
                 if (IsRefreshRejectedByServer(refreshResult?.ErrorCode))

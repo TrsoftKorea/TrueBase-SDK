@@ -113,7 +113,8 @@ namespace TrueBase.Core.Data
             var keep = 0;
             for (var i = 0; i < Count; i++)
             {
-                if (i < b.Count && cmp.Equals(base[i], b[i])) base[i] = FreshDefault();
+                // 참조 타입은 null 로 비운다 — 기본값 인스턴스를 넣으면 합칠 때 "값 있음"으로 읽혀 먼저 떠 둔 초기값을 덮는다.
+                if (i < b.Count && cmp.Equals(base[i], b[i])) base[i] = _default;
                 else keep = i + 1;
             }
             if (!grew) base.RemoveRange(keep, Count - keep);
@@ -130,7 +131,7 @@ namespace TrueBase.Core.Data
                 // null은 "데이터 없음"의 확실한 신호라, [AutoDefault]로 기본값이 non-null인 참조 타입이어도 빈 슬롯으로 본다.
                 if (i < Count && base[i] != null && !cmp.Equals(base[i], FreshDefault())) continue;
                 // 없거나 null·기본값이면 fallback 값으로 채운다(인덱서가 필요한 만큼 확장).
-                this[i] = o[i];
+                this[i] = o[i] != null ? o[i] : FreshDefault();
             }
         }
     }

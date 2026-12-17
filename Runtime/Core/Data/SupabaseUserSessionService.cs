@@ -157,7 +157,8 @@ namespace TrueBase.Core.Data
         /// <summary>현재 계정의 세션 행을 삭제합니다(로그아웃 시 호출).</summary>
         /// <param name="accessToken">현재 로그인 세션의 액세스 토큰. 필수.</param>
         /// <param name="accountId">현재 계정 ID(<c>auth.users.id</c>). 필수.</param>
-        public async Task<SupabaseResult<bool>> DeleteMySessionRowAsync(string accessToken, string accountId)
+        /// <param name="sessionToken">이 로그인이 등록한 토큰. 이 토큰인 행만 지운다 — 늦게 도착하면 그사이 다시 로그인한 기록이나 다른 기기의 기록을 지우게 된다.</param>
+        public async Task<SupabaseResult<bool>> DeleteMySessionRowAsync(string accessToken, string accountId, string sessionToken)
         {
             if (string.IsNullOrWhiteSpace(accessToken))
                 return SupabaseResult<bool>.Fail(SupabaseErrorCode.AccessTokenEmpty);
@@ -165,9 +166,13 @@ namespace TrueBase.Core.Data
             if (string.IsNullOrWhiteSpace(accountId))
                 return SupabaseResult<bool>.Fail("account_id_empty");
 
+            if (string.IsNullOrWhiteSpace(sessionToken))
+                return SupabaseResult<bool>.Fail("session_token_empty");
+
             var url =
                 $"{SupabaseRestTableRef.BuildTableUrl(_supabaseUrl, _table)}" +
-                $"?account_id=eq.{Uri.EscapeDataString(accountId.Trim())}";
+                $"?account_id=eq.{Uri.EscapeDataString(accountId.Trim())}" +
+                $"&session_token=eq.{Uri.EscapeDataString(sessionToken.Trim())}";
 
             var response = await _httpClient.SendAsync(
                 method: "DELETE",

@@ -55,6 +55,11 @@ namespace TrueBase.Core.Auth
             if (response == null)
                 return SupabaseResult<string>.Fail(SupabaseErrorCode.NetworkError);
 
+            // 잠깐 뒤 다시 하면 되는 실패는 사유를 네트워크로 모은다 — 로그인이 "복구 정보 없음"으로 읽고 새 게스트를 만들면 안 된다.
+            // DB 가 바빠 시간이 넘은 조회는 500 으로 온다.
+            if (response.IsSuccess == false && (response.StatusCode == 0 || response.StatusCode == 429 || response.StatusCode >= 500))
+                return SupabaseResult<string>.Fail(SupabaseErrorCode.NetworkError);
+
             if (response.IsSuccess == false)
                 return SupabaseResult<string>.Fail(TrueBase.Core.Data.SupabaseRestHelpers.ExtractRpcErrorCode(response.Body, response.ErrorMessage, "anonymous_recovery_get"));
 

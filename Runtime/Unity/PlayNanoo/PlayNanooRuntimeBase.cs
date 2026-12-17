@@ -1749,6 +1749,13 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     /// </summary>
     private bool CanWriteToNanoo(string caller)
     {
+        // 로그인·연동이 도는 동안 나누는 이미 새 계정인데 로컬 데이터는 아직 앞 계정 것이다.
+        if (_nanooSessionChangesInFlight > 0)
+        {
+            Debug.LogWarning($"[PlayNanooRuntime] {caller} 건너뜀 — 로그인 계정을 바꾸는 중입니다.");
+            return false;
+        }
+
         if (!_nanooSyncedThisLogin)
         {
             Debug.LogWarning($"[PlayNanooRuntime] {caller} 건너뜀 — 이번 로그인의 PlayNANOO 동기화가 끝나지 않았거나 실패했습니다.");

@@ -775,7 +775,7 @@ namespace TrueBase.Unity
             if (_fallbackCaptured) return;
 
             if (_syncBaseline == null)
-                MergeIntoFallback(DataSchema.CloneRow(Current));
+                MergeIntoFallback(DataSchema.ExtractChangedSince(Current, null));
             else if (!bySync) // 로그아웃 없이 다시 동기화하는 것이면(계정 연동) 그사이 바뀐 값은 초기값이 아니라 진행이다
                 MergeIntoFallback(DataSchema.ExtractChangedSince(Current, _syncBaseline));
 
@@ -784,16 +784,12 @@ namespace TrueBase.Unity
             _syncBaseline = null;
         }
 
-        // 나중에 넣은 값이 먼저 떠 둔 값보다 우선한다.
+        // 나중에 넣은 값이 먼저 떠 둔 값보다 우선한다. 아무도 안 넣은 칸(null)은 새 Row 의 값으로 채운다 — 비워 두면 서버에 값이 없는 컬렉션이 null 이 된다.
         private void MergeIntoFallback(TRow values)
         {
-            if (_loadFallback != null)
-            {
-                var merged = new TRow();
-                DataSchema.MergeServerOverFallback(merged, values, _loadFallback);
-                values = merged;
-            }
-            _loadFallback = values;
+            var merged = new TRow();
+            DataSchema.MergeServerOverFallback(merged, values, _loadFallback ?? new TRow());
+            _loadFallback = merged;
         }
 
         private void MarkSyncBaseline()

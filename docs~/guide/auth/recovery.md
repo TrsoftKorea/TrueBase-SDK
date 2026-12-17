@@ -12,7 +12,9 @@
 
 **복구 실패 시**
 
-새 익명 계정으로 로그인이 진행됩니다.  
+복구할 계정이 없으면 새 익명 계정으로 로그인이 진행됩니다.  
 별도 오류 이벤트는 발행되지 않습니다.
+
+통신이 끊겨 복구할 계정이 있는지 확인하지 못하면 새 계정을 만들지 않고 `SupabaseReason.NetworkError`로 실패합니다. 다시 로그인하게 안내하세요.
 
 탈퇴 대기 중이거나 정지된 익명 계정이면 새 계정을 만들지 않고 로그인이 실패합니다. 실패 사유는 각각 `SupabaseReason.WithdrawalGateBlocked`, `SupabaseReason.UserBanned`입니다.
