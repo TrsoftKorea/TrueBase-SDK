@@ -948,6 +948,11 @@ export const AI_ACTION_PARAMS: Record<string, { params: Record<string, string>; 
       "icon": "string?"
     }
   },
+  "settings.setConsoleMenus": {
+    "params": {
+      "hiddenMenus": "any"
+    }
+  },
   "settings.setServerConfig": {
     "params": {
       "key": "string",

@@ -1,11 +1,8 @@
-import { useEffect, useState, type ReactNode, type ComponentType, type CSSProperties } from 'react'
+import { useEffect, useState, type ReactNode, type CSSProperties } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
-  LayoutDashboard, Database, FilePen, Trophy, Settings, Users, ReceiptText, ShoppingBag, Package, Ticket,
-  MessageSquare, Send, Inbox, Tags, CalendarClock, ScrollText, History, UserCog,
-  Swords, Medal, SlidersHorizontal, Server, ClipboardList, ShieldBan, Flag,
-  UserRound, MessagesSquare, Mail, Gift, Crown, Settings2, Gauge,
-  ChevronDown, LogOut, AlertTriangle, BookOpen, Timer, BarChart3, Headset, Activity, Palette, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, Bot,
+  LayoutDashboard, History, UserCog, SlidersHorizontal,
+  ChevronDown, LogOut, AlertTriangle, BookOpen, Palette, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, Bot,
 } from 'lucide-react'
 import { LATEST_CHANGE, readSeenChange, SEEN_EVENT } from '../changelog'
 import { type ProjectTarget } from '../lib/projectTarget'
@@ -18,15 +15,14 @@ import { callAdmin } from '../lib/api'
 import { usePendingChanges } from '../lib/pendingChanges'
 import { isBrokenGrant, type GrantMode } from '../lib/gameItems'
 import { healthOf, type Job } from '../lib/cronHealth'
+import { NAV_SECTIONS, STATS_ITEM, SUPPORT_ITEM, type Icon, type NavItem } from '../lib/navMenu'
+import { refreshHiddenMenus, useHiddenMenus } from '../lib/hiddenMenus'
 import { PublishBar } from '../mock/PublishBar'
 
 // 사이드바 색은 화면 모드를 따른다 — 값은 index.css 의 .sidebar 변수(--sb-*)에 있다.
 const NAV_BASE = 'flex items-center gap-2 h-9 px-3 rounded-md text-sm transition-colors'
 const NAV_IDLE = 'text-[color:var(--sb-text)] hover:bg-[var(--sb-hover)] hover:text-[color:var(--sb-text-strong)]'
 const NAV_ACTIVE = 'bg-[var(--sb-active-bg)] text-[color:var(--sb-active-text)] font-medium'
-
-type Icon = ComponentType<{ className?: string }>
-type NavItem = { to: string; label: string; icon: Icon; end?: boolean }
 
 // alert: 처리를 기다리는 일(답변 대기 문의 등) — 빨간 점에 개수. 아니면 노란 개수(미게시 변경처럼 알림 정도).
 function NavLinkRow({ to, label, icon: Icon, end = false, badge, alert = false, dot = false, accent }: NavItem & {
@@ -115,75 +111,6 @@ function usePolledCount(target: ProjectTarget, pathname: string, fetchCount: (t:
   }, [target, pathname, fetchCount])
   return count
 }
-
-// 운영자가 하러 온 일로 묶는다. 대시보드·통계는 묶음 밖에 늘 보인다.
-const NAV_SECTIONS: { label: string; icon: Icon; items: NavItem[] }[] = [
-  {
-    label: '플레이어',
-    icon: UserRound,
-    items: [
-      { to: '/players', label: '플레이어 목록', icon: Users },
-      { to: '/player-data', label: '플레이어 데이터', icon: FilePen },
-      { to: '/data-logs', label: '데이터 로그', icon: ScrollText },
-    ],
-  },
-  {
-    label: '커뮤니티',
-    icon: MessagesSquare,
-    items: [
-      { to: '/chat', label: '채팅 관리', icon: MessageSquare },
-      { to: '/reports', label: '신고', icon: Flag },
-      { to: '/banned-words', label: '금칙어', icon: ShieldBan },
-    ],
-  },
-  {
-    label: '우편',
-    icon: Mail,
-    items: [
-      { to: '/mails/send', label: '우편 발송', icon: Send },
-      { to: '/mails/records', label: '우편 내역', icon: Inbox },
-      { to: '/mails/schedules', label: '예약 목록', icon: CalendarClock },
-      { to: '/mails/categories', label: '우편 설정', icon: Tags },
-    ],
-  },
-  {
-    label: '결제·보상',
-    icon: Gift,
-    items: [
-      { to: '/purchases', label: '구매 내역', icon: ReceiptText },
-      { to: '/purchase-products', label: '결제 상품', icon: ShoppingBag },
-      { to: '/coupons', label: '쿠폰', icon: Ticket },
-      { to: '/items', label: '아이템 카탈로그', icon: Package },
-    ],
-  },
-  {
-    label: '매치·랭킹',
-    icon: Crown,
-    items: [
-      { to: '/leaderboard', label: '리더보드', icon: Trophy },
-      { to: '/lobbies', label: '매치 로비', icon: Swords },
-      { to: '/match-rewards', label: '매치 기록', icon: Medal },
-    ],
-  },
-  {
-    label: '게임 설정',
-    icon: Settings2,
-    items: [
-      { to: '/remote-config', label: '원격 설정', icon: Settings },
-      { to: '/player-data-fields', label: '데이터 필드', icon: Database },
-      { to: '/servers', label: '게임 서버', icon: Server },
-    ],
-  },
-  {
-    label: '모니터링',
-    icon: Gauge,
-    items: [
-      { to: '/server', label: '서버 상태', icon: Activity },
-      { to: '/jobs', label: '자동 작업', icon: Timer },
-      { to: '/audit', label: '운영 기록', icon: ClipboardList },
-    ],
-  },
-]
 
 // 운영자가 직접 펼친 묶음만 기억한다. 처음에는 전부 접혀 있다.
 const OPEN_KEY = 'tb_sidebar_open'
@@ -285,7 +212,15 @@ export function Layout({
   // 묶음 안 메뉴의 빨간 표시 — 묶음이 접혀 있으면 묶음 줄에 합계를 띄운다.
   const openReports = usePolledCount(target, location.pathname, readOpenReports)
   const badJobs = usePolledCount(target, location.pathname, readBadJobs)
-  const alertBadges: Record<string, number | null> = { '/items': brokenItems, '/reports': openReports, '/jobs': badJobs }
+  const alertBadges: Record<string, number | null> = {
+    '/items': brokenItems, '/reports': openReports, '/jobs': badJobs, [SUPPORT_ITEM.to]: waitingSupport,
+  }
+
+  // 숨긴 메뉴도 지금 보는 화면이거나 처리할 일(빨간 숫자)이 있으면 그동안 보인다.
+  const hiddenMenus = useHiddenMenus(target)
+  useEffect(() => { void refreshHiddenMenus(target) }, [target])
+  const isShown = (to: string) => !hiddenMenus.includes(to) || isUnder(location.pathname, to) || !!alertBadges[to]
+  const sections = NAV_SECTIONS.map((s) => ({ ...s, items: s.items.filter((it) => isShown(it.to)) })).filter((s) => s.items.length > 0)
 
   const unseenChanges = useUnseenChanges()
 
@@ -364,11 +299,11 @@ export function Layout({
         >
           <div className="space-y-0.5">
             <NavLinkRow to="/" label="대시보드" icon={LayoutDashboard} end accent={accent} />
-            <NavLinkRow to="/stats" label="통계" icon={BarChart3} accent={accent} />
+            {isShown(STATS_ITEM.to) && <NavLinkRow {...STATS_ITEM} accent={accent} />}
           </div>
 
           <div className="mt-3 space-y-0.5">
-            {NAV_SECTIONS.map((s) => (
+            {sections.map((s) => (
               <NavSection
                 key={s.label}
                 label={s.label}
@@ -386,9 +321,9 @@ export function Layout({
           </div>
         </nav>
 
-        {/* 스크롤 영역 밖에 고정 — 자주 드나드는 고객센터와 변경 관리는 묶음을 접어도 항상 보인다. */}
+        {/* 스크롤 영역 밖에 고정 — 자주 드나드는 고객센터와 변경 관리는 묶음을 접어도 보인다. */}
         <div className="border-t border-[color:var(--sb-border)] p-3 space-y-0.5">
-          <NavLinkRow to="/support" label="고객센터" icon={Headset} badge={waitingSupport ?? undefined} alert accent={accent} />
+          {isShown(SUPPORT_ITEM.to) && <NavLinkRow {...SUPPORT_ITEM} badge={waitingSupport ?? undefined} alert accent={accent} />}
           <NavLinkRow to="/settings" label="설정" icon={SlidersHorizontal} accent={accent} />
           <NavLinkRow to="/schema-changes" label="변경 관리" icon={History} badge={pendingCount ?? undefined} accent={accent} />
           {/* AI 연결이 올린 요청 — 쌓인 게 있을 때만 보인다(AI 를 안 쓰는 프로젝트는 메뉴가 늘지 않게). */}

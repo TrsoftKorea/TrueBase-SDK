@@ -1,5 +1,6 @@
 import { DEFAULT_REASON_LABELS } from './reportReasons'
 import { own } from './own'
+import { HIDEABLE_MENUS } from './navMenu'
 /**
  * 운영 콘솔이 요청 인자 이름 대신 보이는 이름표 — 운영 기록·AI 승인 대기가 함께 쓴다. 화면에 영어 키가 나오지 않게 한 곳에만 둔다.
  * scripts/check-ai-actions.mjs 가 admin-api 의 변경 action 인자 전부(ai-action-params.ts)와 대조해 빠지면 멈춘다 —
@@ -17,7 +18,7 @@ export const PARAM_LABELS: Record<string, string> = {
   data: '데이터', gameCode: '게임 코드', winItems: '승리 보상', mailTitle: '우편 제목', mailContent: '우편 내용',
   createOnly: '새로 추가만', label: '메모', versionId: '버전', feature: '대상', action: '작업',
   objectName: '이름', params: '세부', itemKey: '항목 키', itemValue: '항목 값', enabled: '켜짐',
-  requiresAuth: '로그인 필요', color: '색', icon: '아이콘', secretValue: '값', newPassword: '새 비밀번호',
+  requiresAuth: '로그인 필요', color: '색', icon: '아이콘', hiddenMenus: '숨긴 메뉴', secretValue: '값', newPassword: '새 비밀번호',
   userId: '유저 ID', note: '메모', maintenanceBypass: '점검 통과', versionBypass: '버전 통과',
   hideFromStats: '순위·통계 제외', configPreview: '원격 설정 미리 받기', testRecipient: '시험 우편 받기', dataCopy: '데이터 복사', valueJson: '값',
   expectedUpdatedAt: '불러온 시각', maintenanceEnabled: '점검', maintenanceLocalized: '언어별 점검 안내',
@@ -51,6 +52,7 @@ export const PARAM_VALUE_LABELS: Record<string, Record<string, string>> = {
   feature: { user_data_field: '데이터 필드', leaderboard_field: '리더보드 필드', leaderboard_table: '리더보드', remote_config: '원격 설정' },
   action: { add: '추가', update: '수정', drop: '삭제', attach: '붙이기', detach: '떼기', create: '만들기', delete: '삭제' },
   source: { save: '데이터 필드', manual: '직접 등록' },
+  hiddenMenus: HIDEABLE_MENUS,
 }
 
 /** 같은 인자 이름이라도 action 마다 뜻이 다른 값 — 그 화면의 이름표와 같은 말로. */

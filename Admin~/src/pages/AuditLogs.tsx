@@ -120,6 +120,7 @@ const ACTION_LABELS: Record<string, string> = {
   'settings.syncAuth': '로그인 설정 다시 반영',
   'settings.setConsoleColor': '프로젝트 색 변경',
   'settings.setConsoleIdentity': '프로젝트 이름·아이콘 변경',
+  'settings.setConsoleMenus': '메뉴 숨김 변경',
   'project.activate': '새 프로젝트 만들기',
   'project.revealSecretKey': 'Secret key 보기',
   'project.issueGeneratorToken': '생성기 토큰 발급',

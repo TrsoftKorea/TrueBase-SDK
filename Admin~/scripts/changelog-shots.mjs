@@ -47,6 +47,11 @@ const COVER_CHECK = `
  */
 const SHOTS = [
   {
+    name: '2026-12-16-menus', go: '/settings?tab=general&sub=menus',
+    setup: `for (const m of ['매치 로비', '채팅 관리']) document.querySelector('button[role=switch][aria-label="' + m + ' 보이기"]').click(); await __w(400);`,
+    pick: `__card('안 쓰는 메뉴를')`,
+  },
+  {
     name: '2026-12-16-data-copy', go: '/settings?tab=access&sub=operators', setup: `__btn('수정').click(); await __w(600);`,
     pick: `__card('게임에서 다른 플레이어의 데이터를')`,
   },

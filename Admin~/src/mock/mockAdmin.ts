@@ -784,6 +784,11 @@ const userDataCols: MockUserDataCol[] = [
 /** 서버 ts_admin_user_data_set_description 과 같은 규칙 — 한 줄·글자 수·타입 줄(@type ) 흉내 금지. 빈 값은 지우기라 통과. */
 const fieldDescriptionOk = (d: string) => d.length <= DATA_FIELD_DESCRIPTION_MAX && !LINE_BREAK.test(d) && !d.startsWith('@type ')
 
+// 숨긴 메뉴 — 지금 없는 메뉴('/old-menu')를 하나 넣어 둔다(무시되고 저장할 때 빠지는지 본다). 새로고침하면 처음 값.
+const mockHiddenMenus: Partial<Record<ProjectTarget, string[]>> = { defencer: ['/old-menu'] }
+const mockConsole = (target: ProjectTarget) => ({
+  ...mockLook(target), hidden_menus: mockHiddenMenus[target] ?? [], updated_at: null, updated_by: null,
+})
 const mockLook = (target: ProjectTarget) => {
   const name = MOCK_PROJECT_NAME[target] ?? null
   return { color: null, display_name: name, icon: null, active: name !== null }
@@ -1120,7 +1125,12 @@ const HANDLERS: Record<string, Handler> = {
     return null
   },
   'auth.consoleLook': (target) => mockLook(target),
-  'settings.getConsole': (target) => ({ ...mockLook(target), updated_at: null, updated_by: null }),
+  'settings.getConsole': (target) => mockConsole(target),
+  'settings.setConsoleMenus': (target, p) => {
+    if (!Array.isArray(p['hiddenMenus'])) throw new Error('숨길 메뉴 목록이 필요합니다.')
+    mockHiddenMenus[target] = (p['hiddenMenus'] as string[]).slice().sort()
+    return mockConsole(target)
+  },
   'auth.activateProject': (target, p) => {
     if (MOCK_PROJECT_NAME[target]) throw new Error('다른 사람이 방금 이 프로젝트를 만들었습니다. 목록을 새로 고친 뒤 다시 시도해 주세요.')
     const name = String(p['displayName'] ?? '').trim()
@@ -1302,10 +1312,11 @@ const HANDLERS: Record<string, Handler> = {
     const search = String(p['search'] ?? '').trim()
     const rows = [
       // 한 번에 여러 칸이 바뀐 저장 — 값이 여럿 든 칸의 꼴을 보려고 둔다. 칸 이름은 플레이어 데이터 칸 목록, 값은 플레이어 상세 로그와 같다.
-      { id: 12, account_id: 'a9', diff: { level: 11, gold: 4800 }, source: 'client', created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
-      { id: 11, account_id: 'a8', diff: { inventory: { gem: 40 } }, source: 'admin', created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
-      { id: 10, account_id: 'a9', diff: { gold: 900 }, source: 'client', created_at: addDays(kstToday(), -1) + 'T11:05:00+09:00' },
+      { id: 12, account_id: 'a9', diff: { level: 11, gold: 4800 }, source: null, created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
+      { id: 11, account_id: 'a8', diff: { inventory: { gem: 40 } }, source: 'admin:' + MOCK_EMAIL, created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
+      { id: 10, account_id: 'a9', diff: { gold: 900 }, source: null, created_at: addDays(kstToday(), -1) + 'T11:05:00+09:00' },
       { id: 9, account_id: 'a9', diff: COPY_LOG.diff, source: COPY_LOG.source, source_name: COPY_LOG.source_name, created_at: COPY_LOG.created_at },
+      { id: 8, account_id: 'a7', diff: { level: 2, gold: 60 }, source: 'row_deleted', created_at: addDays(kstToday(), -3) + 'T13:20:00+09:00' },
     ].map((r) => ({ ...r, display_name: playerNameOf(r.account_id) }))
       .filter((r) => !p['accountId'] || r.account_id === p['accountId'])
       .filter((r) => !search || r.account_id.startsWith(search) || (r.display_name ?? '').includes(search))
@@ -1761,8 +1772,8 @@ const HANDLERS: Record<string, Handler> = {
     ...(resetAccounts.has(String(p['accountId']))
       ? [{ id: 4, diff: SAVE_VALUES, source: 'admin:' + MOCK_EMAIL, created_at: new Date().toISOString() }]
       : []),
-    { id: 3, diff: { level: 11, gold: 4800 }, source: 'client', created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
-    { id: 2, diff: { inventory: { gem: 40 } }, source: 'admin', created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
+    { id: 3, diff: { level: 11, gold: 4800 }, source: null, created_at: addDays(kstToday(), 0) + 'T09:12:00+09:00' },
+    { id: 2, diff: { inventory: { gem: 40 } }, source: 'admin:' + MOCK_EMAIL, created_at: addDays(kstToday(), -1) + 'T18:40:00+09:00' },
     ...(p['accountId'] === 'a9' ? [{ id: 1, ...COPY_LOG }] : []),
   ],
   'userData.getRestorePreview': () => [

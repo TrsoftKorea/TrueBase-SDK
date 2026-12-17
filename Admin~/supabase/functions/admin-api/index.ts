@@ -2301,6 +2301,15 @@ async function handleAction(
         return json({ ok: true, data });
       }
 
+      // 사이드바에서 숨길 메뉴를 통째로 바꾼다. 목록이 아니면 거절한다 — 빈 목록으로 읽으면 숨긴 것이 전부 풀린다.
+      case "settings.setConsoleMenus": {
+        const menus = params["hiddenMenus"];
+        if (!Array.isArray(menus) || menus.some((m) => typeof m !== "string")) throw new Error("숨길 메뉴 목록이 필요합니다.");
+        const { data, error } = await db.rpc("ts_admin_console_menus_update", { p_hidden: menus, p_by: email });
+        if (error) throw new Error(error.message === "console_menus_invalid" ? "메뉴 목록의 형식이 맞지 않습니다." : error.message);
+        return json({ ok: true, data });
+      }
+
       case "mails.settingsGet": {
         const { data, error } = await db.rpc("ts_admin_mail_settings_get");
         if (error) throw new Error(error.message);

@@ -5,6 +5,8 @@ import { callAdmin, NotAuthenticatedError } from '../lib/api'
 // 연결값 키 목록(STORE_KEYS) 안에서 쓰므로 작은 글자 이름으로 받는다 — 큰 글자 밑줄 이름은 규칙 검사가 키로 센다.
 import { getProject, SUPPORT_PAGE_HOST as supportPageHost, SUPPORT_PAGE_ORIGIN as supportPageOrigin, type ProjectTarget } from '../lib/projectTarget'
 import { setProjectLook, toProjectLook, useProjectLook } from '../lib/projectLook'
+import { setHiddenMenus } from '../lib/hiddenMenus'
+import ConsoleMenusCard from './ConsoleMenus'
 import { ProjectIcon } from '../components/ui/ProjectIcon'
 import { PageHeader } from '../components/ui/PageHeader'
 import { ErrorBanner } from '../components/ui/ErrorBanner'
@@ -863,10 +865,11 @@ const CONSOLE_PALETTE: { name: string; hex: string }[] = [
 
 const HEX_RE = /^#[0-9a-f]{6}$/
 
-type ConsoleSettings = {
+export type ConsoleSettings = {
   color: string | null
   display_name: string | null
   icon: string | null
+  hidden_menus?: string[]
   updated_at: string | null
   updated_by: string | null
 }
@@ -1019,7 +1022,7 @@ function ConsoleIdentityCard({
   )
 }
 
-function ConsoleCards({ target, report, part }: { target: ProjectTarget; report: (e: unknown, fallback: string) => void; part: 'identity' | 'color' }) {
+function ConsoleCards({ target, report, part }: { target: ProjectTarget; report: (e: unknown, fallback: string) => void; part: 'identity' | 'color' | 'menus' }) {
   const [current, setCurrent] = useState<ConsoleSettings | null>(null)
 
   useEffect(() => {
@@ -1032,13 +1035,12 @@ function ConsoleCards({ target, report, part }: { target: ProjectTarget; report:
   const onSaved = (s: ConsoleSettings) => {
     setCurrent(s)
     setProjectLook(target, toProjectLook(s))
+    setHiddenMenus(target, s.hidden_menus)
   }
 
-  return (
-    part === 'identity'
-      ? <ConsoleIdentityCard target={target} current={current} onSaved={onSaved} report={report} />
-      : <ConsoleColorCard target={target} current={current} onSaved={onSaved} report={report} />
-  )
+  if (part === 'identity') return <ConsoleIdentityCard target={target} current={current} onSaved={onSaved} report={report} />
+  if (part === 'color') return <ConsoleColorCard target={target} current={current} onSaved={onSaved} report={report} />
+  return <ConsoleMenusCard target={target} current={current} onSaved={onSaved} report={report} />
 }
 
 type Connection = { url: string; publishableKey: string | null }
@@ -1435,11 +1437,11 @@ const TABS: readonly (readonly [Tab, string])[] = [
   ['push', '푸시 알림'],
 ]
 // 한 화면에 안 들어가는 큰 탭만 작은 탭으로 가른다(서비스 연결·푸시 알림은 한 화면에 들어간다).
-type GeneralSub = 'identity' | 'color' | 'locale' | 'playnanoo' | 'reset'
+type GeneralSub = 'identity' | 'color' | 'menus' | 'locale' | 'playnanoo' | 'reset'
 type AccessSub = 'version' | 'maintenance' | 'limit' | 'blocked' | 'operators'
 type PlayerSub = 'withdrawal' | 'friend'
 const GENERAL_SUBS: readonly (readonly [GeneralSub, string])[] = [
-  ['identity', '이름·아이콘'], ['color', '색'], ['locale', '시간대·언어'], ['playnanoo', '플레이나누'], ['reset', '전체 초기화'],
+  ['identity', '이름·아이콘'], ['color', '색'], ['menus', '메뉴'], ['locale', '시간대·언어'], ['playnanoo', '플레이나누'], ['reset', '전체 초기화'],
 ]
 const ACCESS_SUBS: readonly (readonly [AccessSub, string])[] = [
   ['version', '버전'], ['maintenance', '점검'], ['limit', '요청 제한'], ['blocked', '제한 중인 계정'], ['operators', '테스트 플레이어'],
@@ -1492,7 +1494,7 @@ export default function Settings({
       {tab === 'general' && (
         <div className="space-y-4">
           <SubTabs value={generalSub} onChange={setGeneralSub} tabs={isMaster ? GENERAL_SUBS : GENERAL_SUBS.filter(([s]) => s !== 'reset')} />
-          {(generalSub === 'identity' || generalSub === 'color') && <ConsoleCards target={target} report={report} part={generalSub} />}
+          {(generalSub === 'identity' || generalSub === 'color' || generalSub === 'menus') && <ConsoleCards target={target} report={report} part={generalSub} />}
           {generalSub === 'locale' && <>
             <TimeZoneCard target={target} report={report} />
             <LanguageCard target={target} report={report} />

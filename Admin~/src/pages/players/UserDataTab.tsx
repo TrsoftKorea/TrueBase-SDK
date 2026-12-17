@@ -361,7 +361,7 @@ export default function UserDataTab({
         description="바뀌기 전 값을 최근 순으로 봅니다."
         columns={[
           { key: 'at', header: '시각', kind: 'datetime', cell: (l) => formatDateTime(l.created_at) },
-          { key: 'source', header: '출처', kind: 'name', cell: (l) => l.source && <LogSource source={l.source} name={l.source_name} /> },
+          { key: 'source', header: '출처', kind: 'name', cell: (l) => <LogSource source={l.source} name={l.source_name} /> },
           {
             key: 'diff', header: '바뀌기 전 값', kind: 'text',
             cell: (l) => diffPairs(l.diff).length ? <Pairs items={diffPairs(l.diff)} /> : null,

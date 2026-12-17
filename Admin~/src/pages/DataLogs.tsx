@@ -192,7 +192,7 @@ export default function DataLogs({
           { key: 'at', header: '시각', kind: 'datetime', sortValue: (r) => r.created_at, cell: (r) => formatDateTime(r.created_at) },
           { key: 'player', header: '플레이어', kind: 'name', cell: (r) => <PlayerLink accountId={r.account_id} name={r.display_name} /> },
           { key: 'account', header: '계정 ID', kind: 'name', cell: (r) => <AccountIdCell accountId={r.account_id} /> },
-          { key: 'source', header: '출처', kind: 'name', cell: (r) => r.source && <LogSource source={r.source} name={r.source_name} /> },
+          { key: 'source', header: '출처', kind: 'name', cell: (r) => <LogSource source={r.source} name={r.source_name} /> },
           { key: 'diff', header: '바뀌기 전 값', kind: 'text', full: (r) => diffSummary(r.diff), cell: (r) => { const p = diffItems(r.diff); return p.length ? <Pairs items={p} /> : null } },
           { key: 'actions', header: '', kind: 'actions', cell: (r) => <Button variant="outline" size="sm" onClick={() => setRestoreRow(r)}>되돌리기</Button> },
         ]}
