@@ -16,7 +16,7 @@ namespace TrueBase.Core.Data
     /// <para>주의: 자동 확장 인덱서는 정적 타입이 <see cref="AutoList{T}"/>일 때만 적용됩니다.
     /// 세이브 필드·프로퍼티를 모두 <c>AutoList&lt;T&gt;</c>로 선언하세요(<c>List&lt;T&gt;</c>로 캐스팅하면 기본 인덱서가 쓰입니다).</para>
     /// </summary>
-    public class AutoList<T> : List<T>, IAutoDefaultable, IContentComparable
+    public class AutoList<T> : List<T>, IAutoDefaultable, IContentComparable, IInitialValueCollection
     {
         [JsonIgnore] private T _default;
         // null이 아니면 T가 참조 타입([AutoDefault]로 주입됨) → 슬롯마다 이 인자로 새 인스턴스를 생성(aliasing 방지).
@@ -95,6 +95,28 @@ namespace TrueBase.Core.Data
 
             equal = true;
             return true;
+        }
+
+        IInitialValueCollection IInitialValueCollection.ShallowCopy()
+        {
+            var copy = new AutoList<T> { _default = _default, _refCtorArgs = _refCtorArgs };
+            copy.AddRange(this);
+            return copy;
+        }
+
+        // 인덱스가 슬롯이라 걷어낸 자리는 기본값으로 남긴다. 게임이 늘린 크기는 지키고, 늘리지 않았으면 마지막으로 바뀐 자리까지만 남긴다.
+        void IInitialValueCollection.KeepOnlyChangedSince(object baseline)
+        {
+            if (!(baseline is AutoList<T> b)) return;
+            var cmp = EqualityComparer<T>.Default;
+            var grew = Count > b.Count;
+            var keep = 0;
+            for (var i = 0; i < Count; i++)
+            {
+                if (i < b.Count && cmp.Equals(base[i], b[i])) base[i] = FreshDefault();
+                else keep = i + 1;
+            }
+            if (!grew) base.RemoveRange(keep, Count - keep);
         }
 
         // 서버에 없거나 값이 기본값인 슬롯을 fallback에서 채운다. 서버의 "비기본값"은 유지, 서버가 더 길면 안 자른다.

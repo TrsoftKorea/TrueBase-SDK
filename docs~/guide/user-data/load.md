@@ -88,5 +88,5 @@ await Supabase.LoadUserSaveAsync();            // 서버에 실제 값이 든 �
 :::
 
 ::: tip
-로드 전 세팅은 첫 로드 시점에 한 번 스냅샷됩니다. 유지된 초기값은 서버 정본과의 **차이(diff)만** PATCH되며, 그 저장까지 끝난 뒤 `await Supabase.LoadUserSaveAsync()`가 반환됩니다.
+로드 전 세팅은 첫 로드 시점에 한 번 스냅샷되고, 앱을 끌 때까지 다른 계정으로 로그인해도 같은 초기값이 적용됩니다. 유지된 초기값은 서버 정본과의 **차이(diff)만** PATCH되며, 그 저장까지 끝난 뒤 `await Supabase.LoadUserSaveAsync()`가 반환됩니다.
 :::

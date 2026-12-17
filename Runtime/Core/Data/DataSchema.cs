@@ -457,6 +457,49 @@ namespace TrueBase.Core.Data
             }
         }
 
+        /// <summary>
+        /// 지금 값을 기준점으로 남깁니다. 컬렉션은 원소를 공유한 채 그릇만 복사하고 나머지는 그대로 담아,
+        /// <see cref="ExtractChangedSince{T}"/>가 그 뒤에 새로 넣은 것을 가려낼 수 있게 합니다. 저장·비교용 복사본이 아닙니다.
+        /// </summary>
+        internal static T CaptureBaseline<T>(T src) where T : class, new()
+        {
+            var dst = new T();
+            foreach (var m in GetMappedMembers(typeof(T)))
+            {
+                var value = GetValue(m, src);
+                TrySetValue(m, dst, value is IInitialValueCollection c ? c.ShallowCopy() : value);
+            }
+            return dst;
+        }
+
+        /// <summary>
+        /// <paramref name="current"/>에서 <paramref name="baseline"/> 이후 게임이 넣은 <b>참조 타입 컬럼</b> 값만 담은 Row를 만듭니다.
+        /// 나머지는 <c>new T()</c>의 값입니다. 로드 전 초기값으로 쓸 값에 그 계정의 서버 데이터가 섞이지 않게 합니다.
+        /// </summary>
+        internal static T ExtractChangedSince<T>(T current, T baseline) where T : class, new()
+        {
+            var dst = new T();
+            foreach (var m in GetMappedMembers(typeof(T)))
+            {
+                var mt = MemberValueType(m);
+                if (mt != null && mt.IsValueType) continue; // 값 타입은 초기값으로 쓰지 않는다
+
+                var now = GetValue(m, current);
+                var before = GetValue(m, baseline);
+                if (now is IInitialValueCollection c && before is IInitialValueCollection)
+                {
+                    var changed = c.ShallowCopy();
+                    changed.KeepOnlyChangedSince(before);
+                    TrySetValue(m, dst, changed);
+                }
+                else if (now != null && !(now is string ? now.Equals(before) : ReferenceEquals(now, before)))
+                {
+                    TrySetValue(m, dst, now);
+                }
+            }
+            return CloneRow(dst);
+        }
+
         private static void CopyColumnsInto<T>(T dst, T src)
         {
             foreach (var m in GetMappedMembers(typeof(T)))

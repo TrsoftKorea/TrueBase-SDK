@@ -11,7 +11,7 @@ namespace TrueBase.Core.Data
     /// <para>주의: 기본값 인덱서는 정적 타입이 <see cref="AutoDict{TKey,TValue}"/>일 때만 적용됩니다.
     /// 세이브 필드·프로퍼티를 모두 <c>AutoDict&lt;TKey,TValue&gt;</c>로 선언하세요.</para>
     /// </summary>
-    public class AutoDict<TKey, TValue> : Dictionary<TKey, TValue>, IAutoDefaultable, IContentComparable
+    public class AutoDict<TKey, TValue> : Dictionary<TKey, TValue>, IAutoDefaultable, IContentComparable, IInitialValueCollection
     {
         [JsonIgnore] private TValue _default;
         // null이 아니면 TValue가 참조 타입([AutoDefault]로 주입됨) → 읽을 때마다 이 인자로 새 인스턴스를 생성(aliasing 방지).
@@ -103,6 +103,22 @@ namespace TrueBase.Core.Data
 
             equal = true;
             return true;
+        }
+
+        IInitialValueCollection IInitialValueCollection.ShallowCopy()
+        {
+            var copy = new AutoDict<TKey, TValue> { _default = _default, _refCtorArgs = _refCtorArgs };
+            foreach (var kv in this) copy.Add(kv.Key, kv.Value);
+            return copy;
+        }
+
+        void IInitialValueCollection.KeepOnlyChangedSince(object baseline)
+        {
+            if (!(baseline is AutoDict<TKey, TValue> b)) return;
+            var cmp = EqualityComparer<TValue>.Default;
+            foreach (var key in new List<TKey>(Keys))
+                if (b.TryGetValue(key, out var before) && TryGetValue(key, out var now) && cmp.Equals(now, before))
+                    Remove(key);
         }
 
         // 서버에 없거나 값이 기본값인 키를 fallback에서 채운다. 서버의 "비기본값"은 유지한다.

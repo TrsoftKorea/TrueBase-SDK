@@ -12907,6 +12907,11 @@ alter table public.ts_admin_console_settings
   add column if not exists display_name text check (char_length(display_name) between 1 and 40),
   add column if not exists icon         text check (icon ~ '^data:image/(png|jpeg|webp);base64,' and length(icon) <= 120000);
 
+-- 이 프로젝트의 콘솔 메뉴에서 숨길 것(콘솔 "설정 › 일반"). 메뉴 이름표는 콘솔 코드가 정하고 여기서는 모양만 본다.
+-- 화면 표시 전용이다 — 숨겨도 데이터와 기능은 그대로고, 콘솔 서버도 이 값으로 막지 않는다.
+alter table public.ts_admin_console_settings
+  add column if not exists hidden_menus text[] not null default '{}';
+
 -- 콘솔에 보이는 프로젝트인지. 새로 설치한 프로젝트는 대기(null)로 숨겨 두고, 마스터가 콘솔의 "새 프로젝트 만들기"에서
 -- 이름을 정하는 순간 켠다. 이 칸이 생기기 전부터 쓰던 프로젝트는 이름이 정해져 있으니 그때부터 쓰던 것으로 본다 —
 -- 설치를 다시 돌려도 운영 중인 게임이 콘솔에서 사라지지 않게.
@@ -12926,7 +12931,7 @@ alter table public.ts_admin_console_settings enable row level security;
 -- [의도적] 정책 없음 — service_role 전용.
 
 comment on table public.ts_admin_console_settings is
-  '프로젝트 정보(행 하나, 콘솔 "설정 › 프로젝트 정보"). color=콘솔 색(#rrggbb 소문자), display_name=콘솔에 보이는 프로젝트 이름, icon=프로젝트 아이콘(data URL), activated_at=콘솔에 꺼낸 시각(null 이면 대기 — 콘솔 목록에 안 보임). 색·아이콘 null 은 콘솔 기본값, 이름 null 은 아직 안 정한 것.';
+  '프로젝트 정보(행 하나, 콘솔 "설정 › 프로젝트 정보"). color=콘솔 색(#rrggbb 소문자), display_name=콘솔에 보이는 프로젝트 이름, icon=프로젝트 아이콘(data URL), activated_at=콘솔에 꺼낸 시각(null 이면 대기 — 콘솔 목록에 안 보임), hidden_menus=콘솔 메뉴에서 숨길 것. 색·아이콘 null 은 콘솔 기본값, 이름 null 은 아직 안 정한 것.';
 
 create or replace function public.ts_admin_console_settings_get()
 returns jsonb
@@ -12938,10 +12943,11 @@ as $$
   select coalesce(
            (select jsonb_build_object('color', c.color, 'display_name', c.display_name, 'icon', c.icon,
                                       'active', c.activated_at is not null, 'activated_at', c.activated_at,
+                                      'hidden_menus', to_jsonb(c.hidden_menus),
                                       'updated_at', c.updated_at, 'updated_by', c.updated_by)
               from public.ts_admin_console_settings c where c.id = 1),
            jsonb_build_object('color', null, 'display_name', null, 'icon', null, 'active', false, 'activated_at', null,
-                              'updated_at', null, 'updated_by', null));
+                              'hidden_menus', '[]'::jsonb, 'updated_at', null, 'updated_by', null));
 $$;
 
 -- 대기 중인 프로젝트를 콘솔에 꺼낸다(콘솔 "새 프로젝트 만들기", 마스터 전용). 이름은 꼭 정한다.
@@ -13051,6 +13057,38 @@ begin
 end;
 $$;
 
+-- 숨길 메뉴 목록을 통째로 바꾼다. 순서·중복은 정리해 저장한다.
+create or replace function public.ts_admin_console_menus_update(
+  p_hidden text[],
+  p_by     text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v_hidden text[];
+begin
+  select coalesce(array_agg(distinct m order by m), '{}') into v_hidden
+    from unnest(coalesce(p_hidden, '{}')) m;
+  if cardinality(v_hidden) > 60
+     or exists (select 1 from unnest(v_hidden) m where m is null or m !~ '^[a-z0-9/_-]{1,60}$') then
+    raise exception 'console_menus_invalid';
+  end if;
+
+  insert into public.ts_admin_console_settings (id, hidden_menus, updated_at, updated_by)
+  values (1, v_hidden, now(), p_by)
+  on conflict (id) do update
+    set hidden_menus = excluded.hidden_menus,
+        updated_at   = now(),
+        updated_by   = excluded.updated_by;
+
+  return public.ts_admin_console_settings_get();
+end;
+$$;
+
+comment on function public.ts_admin_console_menus_update(text[], text) is
+  '이 프로젝트의 콘솔 메뉴에서 숨길 것을 통째로 바꾼다(화면 표시 전용). service_role 전용.';
 comment on function public.ts_admin_console_settings_get() is
   '게임 정보 조회. admin-api 가 로그인 전 화면에도 색을 보여 주려고 인증 없이 부른다. service_role 전용.';
 comment on function public.ts_admin_console_settings_update(text, text) is
@@ -13061,10 +13099,12 @@ comment on function public.ts_admin_console_identity_update(text, text, text) is
 revoke all on table    public.ts_admin_console_settings from anon, authenticated;
 revoke all on function public.ts_admin_console_settings_get()                       from public, anon, authenticated;
 revoke all on function public.ts_admin_console_settings_update(text, text)          from public, anon, authenticated;
+revoke all on function public.ts_admin_console_menus_update(text[], text)           from public, anon, authenticated;
 revoke all on function public.ts_admin_console_identity_update(text, text, text)    from public, anon, authenticated;
 revoke all on function public.ts_admin_project_activate(text, text, text)           from public, anon, authenticated;
 grant execute on function public.ts_admin_console_settings_get()                    to service_role;
 grant execute on function public.ts_admin_console_settings_update(text, text)       to service_role;
+grant execute on function public.ts_admin_console_menus_update(text[], text)        to service_role;
 grant execute on function public.ts_admin_console_identity_update(text, text, text) to service_role;
 grant execute on function public.ts_admin_project_activate(text, text, text)        to service_role;
 

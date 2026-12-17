@@ -80,8 +80,9 @@ namespace TrueBase.Unity
         private            string _newUserAfterDeleteAccount;           // 삭제가 기본 행을 다시 읽어 온 계정. 기기에도 적어 둔다 — 플레이어 진행이 저장되면 지운다
         private            bool   _reopenAfterDelete;                   // 이번 로그인에서 로드한 뒤 지웠다. 삭제가 실패해도 남아 다시 지울 때 저장을 연다
         private            Task<SupabaseResult> _deleteInFlight;        // 진행 중인 삭제. 두 번 불러도 삭제는 한 번만 돈다
-        private            TRow   _loadFallback;                        // 로드 전에 세팅한 초기값 스냅샷(1회 캡처)
-        private            bool   _fallbackCaptured;                    // _loadFallback 캡처 여부
+        private            TRow   _loadFallback;                        // 로드 전에 세팅한 초기값 스냅샷. 게임이 처음 부른 로드에서 굳는다
+        private            bool   _fallbackCaptured;                    // _loadFallback 이 굳었는지
+        private            TRow   _syncBaseline;                        // PlayNANOO 동기화가 게임의 첫 로드보다 먼저 채운 값. 초기값 스냅샷에서 그 계정 데이터를 걷어낸다
         private            int    _resetCount;                          // 로컬을 비운 횟수. 보내거나 읽는 사이 로그아웃·계정 교체·삭제가 있었는지 가른다
         private            int    _sendsInFlight;                       // 응답을 기다리는 저장 수. 삭제가 이걸 기다린 뒤 나간다
         private            int    _sendsStarted;                        // 지금까지 내보낸 저장 수. 서버 지급 응답 사이에 저장이 나갔는지 가른다
@@ -347,6 +348,7 @@ namespace TrueBase.Unity
             DataSchema.ApplyAutoDefaults(Current);
             _lastSynced = new TRow();
             DataSchema.ApplyAutoDefaults(_lastSynced); // 비교 양쪽이 같은 기본값 기준을 갖도록
+            _syncBaseline  = null;
             _isDirty       = false;
             _hasLoadedOnce = false;  // 재로그인 시 다시 로드 완료 전까지 auto-flush 차단
             // _loadFallback/_fallbackCaptured는 유지 — fallback은 앱 수명 설정이라
@@ -506,7 +508,9 @@ namespace TrueBase.Unity
             }
 
             _nanooLastLoaded = row;
+            CaptureFallback(bySync: true);
             ApplyRow(row);
+            MarkSyncBaseline();
             _hasLoadedOnce = true;   // 로컬이 서버 정본과 일치 — 이 시점부터 자동 저장 허용
             return true;
         }
@@ -615,7 +619,9 @@ namespace TrueBase.Unity
         void INanooSaveSyncable.NanooApplyLastLoaded()
         {
             if (_nanooLastLoaded == null) return;
+            CaptureFallback(bySync: true);
             ApplyRow(_nanooLastLoaded);
+            MarkSyncBaseline();
             _hasLoadedOnce = true;   // 서버에서 읽은 행을 그대로 적용 — 이 시점부터 자동 저장 허용
         }
 
@@ -638,7 +644,7 @@ namespace TrueBase.Unity
 
         async Task<bool> INanooSaveSyncable.TryLoadAsync()
         {
-            var r = await LoadAsync();
+            var r = await LoadCoreAsync(includeUpdatedAt: true, bySync: true);
             // 로그인 직후 동기화가 게임보다 먼저 행을 만들면, 게임의 첫 LoadAsync 는 행이 이미 있어 신규 유저를 못 본다.
             // 이번 로드가 행을 처음 만든 것이었다면 그 사실을 이 계정에 묶어 게임의 다음 로드에 넘긴다.
             if (r.IsSuccess && r.IsNewUser)
@@ -716,6 +722,9 @@ namespace TrueBase.Unity
 
             if (!DataSchema.TryAddServerGrant(Current, key, amount))
                 return false;
+            // 지급분은 이 계정의 데이터다 — 로드 전 초기값으로 읽히지 않게 기준점에도 더한다.
+            if (_syncBaseline != null)
+                DataSchema.TryAddServerGrant(_syncBaseline, key, amount);
 
             // 요청을 보낸 뒤 저장이 하나도 안 나갔으면 서버 값 = 마지막 동기화본 + 지급분이다. 둘 다 더하면 다음 저장에 이 칸이 실리지 않고,
             // 그사이 게임이 바꾼 몫만 그대로 남는다.
@@ -755,6 +764,45 @@ namespace TrueBase.Unity
         }
 
         /// <summary>
+        /// 로드 전 초기값(<c>_loadFallback</c>)을 서버 값이 <see cref="Current"/>를 채우기 전에 떠 둡니다.
+        /// <para>
+        /// PlayNANOO 동기화는 로그인 안에서 게임의 첫 로드보다 먼저 서버 값을 채웁니다. 그 뒤의 <see cref="Current"/>를 그대로 뜨면
+        /// 그 계정의 데이터가 초기값이 돼 다음에 로그인한 계정에 채워지고 저장됩니다. 동기화 뒤에는 게임이 새로 넣은 값만 뜹니다.
+        /// </para>
+        /// </summary>
+        private void CaptureFallback(bool bySync)
+        {
+            if (_fallbackCaptured) return;
+
+            if (_syncBaseline == null)
+                MergeIntoFallback(DataSchema.CloneRow(Current));
+            else if (!bySync) // 로그아웃 없이 다시 동기화하는 것이면(계정 연동) 그사이 바뀐 값은 초기값이 아니라 진행이다
+                MergeIntoFallback(DataSchema.ExtractChangedSince(Current, _syncBaseline));
+
+            if (bySync) return;
+            _fallbackCaptured = true;
+            _syncBaseline = null;
+        }
+
+        // 나중에 넣은 값이 먼저 떠 둔 값보다 우선한다.
+        private void MergeIntoFallback(TRow values)
+        {
+            if (_loadFallback != null)
+            {
+                var merged = new TRow();
+                DataSchema.MergeServerOverFallback(merged, values, _loadFallback);
+                values = merged;
+            }
+            _loadFallback = values;
+        }
+
+        private void MarkSyncBaseline()
+        {
+            if (!_fallbackCaptured)
+                _syncBaseline = DataSchema.CaptureBaseline(Current);
+        }
+
+        /// <summary>
         /// Current에 Row가 적용될 때마다(로드·PlayNANOO 주입) 호출되는 확장점입니다.
         /// 생성기가 컬럼 기본값 시딩(<c>SeedDefault_*</c>)을 배선하는 데 사용합니다. 게임 코드는 재정의할 필요가 없습니다.
         /// </summary>
@@ -766,18 +814,17 @@ namespace TrueBase.Unity
         /// 반환 시점에 적용이 끝나 있으므로 로드 후 처리는 <c>await</c> 다음에 이어서 작성합니다.
         /// </summary>
         /// <param name="includeUpdatedAt">true면 select에 <c>updated_at</c> 컬럼을 포함합니다.</param>
-        public async Task<SupabaseLoadResult> LoadAsync(bool includeUpdatedAt = true)
+        public Task<SupabaseLoadResult> LoadAsync(bool includeUpdatedAt = true)
+            => LoadCoreAsync(includeUpdatedAt, bySync: false);
+
+        /// <param name="bySync">PlayNANOO 동기화가 게임보다 먼저 부른 로드인지. 게임이 로드 전에 넣을 초기값을 아직 굳히지 않는다.</param>
+        private async Task<SupabaseLoadResult> LoadCoreAsync(bool includeUpdatedAt, bool bySync)
         {
             EnsureRegistered();
 
             // 서버 조회 전에, 로드 전 개발자가 지정한 초기값(fallback)을 1회 스냅샷해 얼려둔다.
             // 이후 로드는 이 스냅샷 기준으로 병합하므로, 재로그인 시 이전 플레이 데이터가 부활하지 않는다.
-
-            if (!_fallbackCaptured)
-            {
-                _loadFallback = DataSchema.CloneRow(Current);
-                _fallbackCaptured = true;
-            }
+            CaptureFallback(bySync);
 
             var resetCount = _resetCount;
             var (success, hasRow, row) = await SupabaseSDK.TryLoadUserDataAttributedWithRowStateAsync<TRow>(
@@ -826,6 +873,7 @@ namespace TrueBase.Unity
                 return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
 
             ApplyRow(row);
+            if (bySync) MarkSyncBaseline();
 
             // 아래 초기값 저장이 표시를 지우기 전에 읽어 둔다 — 이 저장은 플레이어 진행이 아니다.
             var loadAccountId = SupabaseSDK.CurrentAccountId;

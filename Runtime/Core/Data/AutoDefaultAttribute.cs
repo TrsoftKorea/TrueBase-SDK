@@ -41,6 +41,19 @@ namespace TrueBase.Core.Data
         void FillMissingFrom(object other);
     }
 
+    /// <summary>
+    /// 로드 전 초기값을 서버에서 온 값과 가려내는 컬렉션. 동기화가 서버 값을 먼저 채운 뒤에 게임이 넣은 것만 남길 때 씁니다.
+    /// 원소가 참조 타입이면 인스턴스로 가립니다 — 새로 넣은 것만 초기값이고, 있던 것을 고친 것은 그 계정의 데이터입니다.
+    /// </summary>
+    internal interface IInitialValueCollection
+    {
+        /// <summary>원소는 그대로 두고 담는 그릇만 새로 만듭니다.</summary>
+        IInitialValueCollection ShallowCopy();
+
+        /// <summary><paramref name="baseline"/>과 같은 원소를 걷어내 그 뒤에 바뀐 것만 남깁니다.</summary>
+        void KeepOnlyChangedSince(object baseline);
+    }
+
     internal static class AutoDefaultConvert
     {
         /// <summary>

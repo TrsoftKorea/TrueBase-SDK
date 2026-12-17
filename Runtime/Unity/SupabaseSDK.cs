@@ -29,6 +29,7 @@ namespace TrueBase.Unity
         // 마지막 접속 토큰. 차단되면 로그인이 막혀 세션이 없으므로, 고객센터가 이 토큰의 서명으로 본인을 확인한다.
         private const string LastAccessTokenKey = "TrueBase.LastAccessToken";
         private const string AccountIdPlayerPrefsKey = "TrueBase.AccountId";
+        private const string GuestAccountIdPlayerPrefsKey = "TrueBase.GuestAccountId";
         private const string LastSignInMethodKey = "TrueBase.LastSignInMethod";
         private const string AutoLoginBlockedKey = "TrueBase.AutoLoginBlocked";
         private const string KeepAnonymousRecoveryNoteKey = "TrueBase.KeepAnonymousRecoveryNote";
@@ -1650,6 +1651,7 @@ namespace TrueBase.Unity
                 SetSession(result.Data, SupabaseSessionChangeKind.NewSignIn);
                 SaveSessionToStorage();
 
+                RememberLastSignInMethod(SignInMethodKind.Apple);
                 var gated = await RunPostSignInStepsAsync(SignInMethodKind.Apple);
                 if (gated != null)
                     return gated;
@@ -2385,12 +2387,11 @@ namespace TrueBase.Unity
                 return SupabaseResult<SupabaseSession>.Fail(SupabaseErrorCode.SignedInNonAnonymous);
 
             var cutAtEntry = _sessionCutCount;
-            var forceFreshAnonymous = false;
             var lastMethod = ReadLastSignInMethod();
-            if (!IsLoggedIn && lastMethod == SignInMethodKind.Google)
+            if (!IsLoggedIn && (lastMethod == SignInMethodKind.Google || lastMethod == SignInMethodKind.Apple))
             {
-                // 직전 소셜 연동 계정을 복원하지 않도록, 익명 시작을 명시적으로 새 가입으로 강제합니다.
-                forceFreshAnonymous = true;
+                // 기기에 남은 로그인은 소셜 계정 것이라 게스트 버튼으로 이어 가지 않는다. 이 기기의 게스트는 아래 복구가 찾는다 —
+                // 복구까지 건너뛰면 새 게스트가 생기고 그 게스트가 복구 쪽지를 덮어 앞 게스트로 돌아갈 길이 사라진다.
                 PlayerPrefs.DeleteKey(RefreshTokenKey);
                 PlayerPrefs.DeleteKey(LastAccessTokenKey);
                 SetAutoLoginBlocked(true);
@@ -2400,7 +2401,7 @@ namespace TrueBase.Unity
             // RestoreSessionOnStart가 꺼져 있어도, 저장된 refresh_token이 있으면 동일 계정을 이어갑니다.
             // 복원이 로그인 후처리(탈퇴 게이트·프로필 보장)까지 끝냈으면 아래에서 다시 하지 않는다.
             var postSignInDone = false;
-            if (!forceFreshAnonymous && !_isRecreatingAfterWithdrawalDelete && !IsLoggedIn)
+            if (!_isRecreatingAfterWithdrawalDelete && !IsLoggedIn)
             {
                 var restored = await RestoreSessionAsyncCore(allowRecreateOnDeletion: true);
                 // 탈퇴 예약 확인을 못 끝내 멈췄거나 차단된 계정, 점검 중, 낮은 앱 판 — 아래 복구·신규 가입으로 넘어가면 그 계정을 두고 새 계정이 생긴다.
@@ -2413,8 +2414,15 @@ namespace TrueBase.Unity
                 postSignInDone = restored != null && restored.IsSuccess && IsLoggedIn;
             }
 
+            // 복원된 것이 소셜 계정이면(게스트를 다른 기기에서 연동한 경우 등) 끊고 이 기기의 게스트를 찾는다.
+            if (IsLoggedIn && !IsAnonymousSession(_currentSession))
+            {
+                await SignOutAsync();
+                postSignInDone = false;
+            }
+
             // 로컬 토큰이 사라진(재설치/로그아웃/탈퇴 예약 후 ClearSession) 경우를 위해 서버의 best-effort 복구 토큰을 1회 시도합니다.
-            if (!forceFreshAnonymous && !_isRecreatingAfterWithdrawalDelete && !IsLoggedIn)
+            if (!_isRecreatingAfterWithdrawalDelete && !IsLoggedIn)
             {
                 var recovery = await TryRestoreSessionFromAnonymousRecoveryAsync();
                 if (recovery.Kind == AnonymousRecoveryKind.GateBlocked)
@@ -2426,57 +2434,38 @@ namespace TrueBase.Unity
                     return SupabaseResult<SupabaseSession>.Fail("user_banned", recovery.BanInfo);
                 if (recovery.Kind == AnonymousRecoveryKind.Restored && IsLoggedIn)
                 {
-                    if (!IsAnonymousSession(_currentSession))
-                    {
-                        // 연동 등으로 더 이상 익명이 아닌 계정의 refresh가 복구 테이블에 남은 경우 — 게스트 버튼은 새 익명을 의미함.
-                        await TryDeleteAnonymousRecoveryForCurrentDeviceAsync();
-                        await SignOutAsync();
-                        RememberLastSignInMethod(SignInMethodKind.Google);
-                        PlayerPrefs.Save();
-                    }
-                    else
-                    {
-                        RememberLastSignInMethod(SignInMethodKind.Anonymous);
+                    RememberLastSignInMethod(SignInMethodKind.Anonymous);
 
-                        // 복구로 들어온 것도 로그인이다 — 아래 일반 경로와 같은 뒷정리를 해야 한다.
-                        // 빠뜨리면 last_activity_at 이 안 찍히고(재설치 복구가 "접속"으로 안 잡힌다),
-                        // _pendingSignInProfile 이 비어 로그인 결과의 닉네임·서버 코드가 빈 채로 나간다.
-                        var ensured = await EnsureProfileAfterSignInAsync();
-                        if (ensured != null)
-                            return ensured;
+                    // 복구로 들어온 것도 로그인이다 — 아래 일반 경로와 같은 뒷정리를 해야 한다.
+                    // 빠뜨리면 last_activity_at 이 안 찍히고(재설치 복구가 "접속"으로 안 잡힌다),
+                    // _pendingSignInProfile 이 비어 로그인 결과의 닉네임·서버 코드가 빈 채로 나간다.
+                    var ensured = await EnsureProfileAfterSignInAsync();
+                    if (ensured != null)
+                        return ensured;
 
-                        SaveSessionToStorage();
-                        return SupabaseResult<SupabaseSession>.Success(_currentSession);
-                    }
+                    SaveSessionToStorage();
+                    return SupabaseResult<SupabaseSession>.Success(_currentSession);
                 }
             }
 
             if (IsLoggedIn)
             {
-                if (IsAnonymousSession(_currentSession))
+                RememberLastSignInMethod(SignInMethodKind.Anonymous);
+
+                if (!postSignInDone)
                 {
-                    RememberLastSignInMethod(SignInMethodKind.Anonymous);
+                    // 예약 게이트만 부르면 유예가 지난 계정을 지우지 못한 채 "가드 설정 확인" 오류로 멈춘다 — 가드부터 태운다.
+                    var gated = await RunWithdrawalGatesAfterSignInAsync(SignInMethodKind.Anonymous);
+                    if (gated != null)
+                        return gated;
 
-                    if (!postSignInDone)
-                    {
-                        // 예약 게이트만 부르면 유예가 지난 계정을 지우지 못한 채 "가드 설정 확인" 오류로 멈춘다 — 가드부터 태운다.
-                        var gated = await RunWithdrawalGatesAfterSignInAsync(SignInMethodKind.Anonymous);
-                        if (gated != null)
-                            return gated;
-
-                        var ensured = await EnsureProfileAfterSignInAsync();
-                        if (ensured != null)
-                            return ensured;
-                    }
-
-                    SaveSessionToStorage();
-                    return SupabaseResult<SupabaseSession>.Success(_currentSession);
+                    var ensured = await EnsureProfileAfterSignInAsync();
+                    if (ensured != null)
+                        return ensured;
                 }
 
-                // 저장된 refresh 복원 등으로 비익명 세션이 잡힌 경우 — 익명 로그인 의도에 맞게 끊고 신규 익명 가입으로 진행
-                await SignOutAsync();
-                RememberLastSignInMethod(SignInMethodKind.Google);
-                PlayerPrefs.Save();
+                SaveSessionToStorage();
+                return SupabaseResult<SupabaseSession>.Success(_currentSession);
             }
 
             if (Auth == null)
@@ -4572,6 +4561,8 @@ namespace TrueBase.Unity
 
             // ban 감지 시 account_id 조회에 사용하기 위해 저장 (PlayerPrefs.Save는 이후 흐름에서 처리)
             PlayerPrefs.SetString(AccountIdPlayerPrefsKey, session.User.Id);
+            if (IsAnonymousSession(session))
+                PlayerPrefs.SetString(GuestAccountIdPlayerPrefsKey, session.User.Id);
 
             // 갱신으로 새 refresh 를 받았으면 복구 쪽지도 같이 바꾼다. 서버는 refresh 를 한 번 쓰면
             // 폐기하므로, 로그인 시점에 적어 둔 쪽지는 앱을 한 번만 껐다 켜도 죽는다. 그 상태로
@@ -4970,12 +4961,14 @@ namespace TrueBase.Unity
             PlayerPrefs.Save();
         }
 
-        /// <summary>저장된 마지막 로그인 방식을 읽습니다. Google·Anonymous만 구분하며 그 외 값(Apple 포함)은 Unknown을 반환합니다.</summary>
+        /// <summary>저장된 마지막 로그인 방식을 읽습니다. 기록이 없거나 모르는 값이면 Unknown을 반환합니다.</summary>
         private static SignInMethodKind ReadLastSignInMethod()
         {
             var raw = PlayerPrefs.GetInt(LastSignInMethodKey, (int)SignInMethodKind.Unknown);
             if (raw == (int)SignInMethodKind.Google)
                 return SignInMethodKind.Google;
+            if (raw == (int)SignInMethodKind.Apple)
+                return SignInMethodKind.Apple;
             if (raw == (int)SignInMethodKind.Anonymous)
                 return SignInMethodKind.Anonymous;
             return SignInMethodKind.Unknown;
@@ -5498,12 +5491,16 @@ namespace TrueBase.Unity
                 return new AnonymousRecoveryResult(AnonymousRecoveryKind.None);
             }
 
-            var refreshResult = await RefreshSessionAsync(tokenResult.Data);
-            if (refreshResult == null || refreshResult.IsSuccess == false || refreshResult.Data == null)
+            // 게스트인지 확인하기 전에는 세션으로 잡지 않는다 — 소셜 계정이면 잡는 순간 그 계정이 이 기기에 로그인한 것이 된다.
+            var refreshResult = Auth == null ? null : await Auth.RefreshSessionAsync(tokenResult.Data);
+            if (refreshResult == null || refreshResult.IsSuccess == false || refreshResult.Data?.User == null)
             {
                 if (refreshResult?.ErrorCode?.IndexOf("banned", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    var accountId = PlayerPrefs.GetString(AccountIdPlayerPrefsKey, null);
+                    // 마지막 로그인이 소셜이었으면 AccountId 는 그 소셜 계정이다 — 쪽지의 주인은 마지막 게스트다.
+                    var accountId = PlayerPrefs.GetString(GuestAccountIdPlayerPrefsKey, null);
+                    if (string.IsNullOrWhiteSpace(accountId))
+                        accountId = PlayerPrefs.GetString(AccountIdPlayerPrefsKey, null);
                     var banInfo = string.IsNullOrWhiteSpace(accountId) ? null : await FetchBanInfoAsync(accountId);
                     return new AnonymousRecoveryResult(AnonymousRecoveryKind.Banned, banInfo: banInfo);
                 }
@@ -5516,6 +5513,17 @@ namespace TrueBase.Unity
 
                 return new AnonymousRecoveryResult(AnonymousRecoveryKind.None);
             }
+
+            // 연동됐거나 옛 버전이 소셜 계정의 탈퇴 신청 때 적은 쪽지다 — 게스트 버튼으로 들어갈 계정이 아니다.
+            if (!IsAnonymousSession(refreshResult.Data))
+            {
+                ClearAnonymousRecoveryNoteProtection();
+                await TryDeleteAnonymousRecoveryForCurrentDeviceAsync();
+                return new AnonymousRecoveryResult(AnonymousRecoveryKind.None);
+            }
+
+            SetSession(refreshResult.Data, SupabaseSessionChangeKind.RestoredOrRefreshed);
+            SaveSessionToStorage();
 
             // 쪽지로 실제 로그인이 됐다 — 이 기기의 주인이 확인됐으므로 보호를 풀고, 방금 받은
             // 새 refresh 로 쪽지를 갱신한다(방금 쓴 것은 이미 폐기돼 그대로 두면 다음에 또 실패한다).
@@ -5562,7 +5570,8 @@ namespace TrueBase.Unity
                 if (svc == null)
                     return;
 
-                if (session == null || session.User == null || string.IsNullOrWhiteSpace(session.RefreshToken))
+                // 쪽지는 기기마다 한 장이고 게스트 것이다. 소셜 계정(탈퇴 신청 등)이 쓰면 이 기기의 게스트로 돌아갈 길이 사라진다.
+                if (!IsAnonymousSession(session) || string.IsNullOrWhiteSpace(session.RefreshToken))
                     return;
 
                 var fingerprintHash = DeviceFingerprintProvider.TryCreateHashedFingerprint(_initializedProjectUrl);

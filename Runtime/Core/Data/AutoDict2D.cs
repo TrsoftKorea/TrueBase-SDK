@@ -16,7 +16,7 @@ namespace TrueBase.Core.Data
     /// JSON에는 <c>{"k1":{"k2":v}}</c> 중첩 객체로 직렬화됩니다(기존 컬럼과 호환).
     /// 기본값은 <c>default(TValue)</c>이며, 필드에 <see cref="AutoDefaultAttribute"/>로 바꿀 수 있습니다.
     /// </summary>
-    public class AutoDict2D<TKey1, TKey2, TValue> : Dictionary<TKey1, AutoDict<TKey2, TValue>>, IAutoDefaultable
+    public class AutoDict2D<TKey1, TKey2, TValue> : Dictionary<TKey1, AutoDict<TKey2, TValue>>, IAutoDefaultable, IInitialValueCollection
     {
         [JsonIgnore] private TValue _default;
         // null이 아니면 TValue가 참조 타입([AutoDefault]로 주입됨) → 각 안쪽 딕셔너리가 슬롯마다 독립적으로 재구성(aliasing 방지).
@@ -109,6 +109,26 @@ namespace TrueBase.Core.Data
         }
 
         object IAutoDefaultable.GetDefaultValueBoxed() => FreshDefault();
+
+        IInitialValueCollection IInitialValueCollection.ShallowCopy()
+        {
+            var copy = new AutoDict2D<TKey1, TKey2, TValue> { _default = _default, _refCtorArgs = _refCtorArgs };
+            foreach (var kv in this)
+                copy.Add(kv.Key, (AutoDict<TKey2, TValue>)((IInitialValueCollection)kv.Value)?.ShallowCopy());
+            return copy;
+        }
+
+        void IInitialValueCollection.KeepOnlyChangedSince(object baseline)
+        {
+            if (!(baseline is AutoDict2D<TKey1, TKey2, TValue> b)) return;
+            foreach (var key in new List<TKey1>(Keys))
+            {
+                if (!b.TryGetValue(key, out var before)) continue;
+                var inner = InnerOrNull(key);
+                if (inner != null) ((IInitialValueCollection)inner).KeepOnlyChangedSince(before);
+                if (inner == null || inner.Count == 0) Remove(key);
+            }
+        }
 
         // 서버에 없는 바깥 키는 안쪽 딕셔너리 통째로 추가하고, 있는 바깥 키는 안쪽의 없는 키만 fallback에서 채운다.
         void IAutoDefaultable.FillMissingFrom(object other)
