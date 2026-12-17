@@ -111,7 +111,7 @@ namespace TrueBase.Editor.MacBuild
 
                 var token = _cancel.Token;
                 if (!MacBuildSettings.IsConfigured)
-                    throw new MacBuildException("「맥 연결」에 맥 주소와 계정을 넣으세요.");
+                    throw new MacBuildException("맥 연결 값을 아직 받지 못했습니다.");
 
                 SetStage("커밋 확인");
                 var (commit, repo) = await CheckCommitAsync(token);

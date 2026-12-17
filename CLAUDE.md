@@ -63,7 +63,7 @@ The SDK has three layers:
 - `클래스 생성/유저 데이터` — PostgREST OpenAPI 스키마에서 Row 클래스 생성 (`UserSaveClassGeneratorWindow.cs`)
 - `클래스 생성/리더보드` — 리더보드 Row 클래스 생성 (`LeaderboardRowClassGeneratorWindow.cs`)
 - `클래스 생성/원격 설정` — 원격 설정 클래스 생성 (`RemoteConfigClassGeneratorWindow.cs`)
-- `맥에서 빌드` — 커밋이 깃허브에 올라갔는지 확인 → ssh 로 맥 빌드 명령(`build.sh`, 맥에만 있다)에 커밋 번호·플랫폼·스토어를 넘겨 빌드·업로드 (`MacBuild/MacBuildWindow.cs`). 맥 접속 값은 EditorPrefs(PC마다). 취소는 연결을 끊지 않고 맥 프로세스 묶음에 TERM 을 보낸다 — 먼저 끊으면 맥 명령이 정리 전에 SIGPIPE 로 죽는다
+- `맥에서 빌드` — 커밋이 깃허브에 올라갔는지 확인 → ssh 로 맥 빌드 명령(`build.sh`, 맥에만 있다)에 커밋 번호·플랫폼·스토어를 넘겨 빌드·업로드 (`MacBuild/MacBuildWindow.cs`). 맥 주소·계정·명령은 트루베이스 저장소(`Admin~/hub`, 콘솔 「트루베이스 설정 › 맥 빌드」)에 한 벌 있고 창이 생성기 토큰으로 받아 EditorPrefs 에 사본을 둔다(`MacBuildRemote.cs`). 취소는 연결을 끊지 않고 맥 프로세스 묶음에 TERM 을 보낸다 — 먼저 끊으면 맥 명령이 정리 전에 SIGPIPE 로 죽는다
 
 ### Assembly Definitions
 

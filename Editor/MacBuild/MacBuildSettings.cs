@@ -20,7 +20,10 @@ namespace TrueBase.Editor.MacBuild
         Apk,
     }
 
-    /// <summary>맥 접속 값과 마지막 선택. PC 마다 다르므로 EditorPrefs(이 PC 전체, 프로젝트 공통)에 둔다.</summary>
+    /// <summary>
+    /// 맥 접속 값과 마지막 선택. EditorPrefs(이 PC 전체, 프로젝트 공통)에 둔다.
+    /// 주소·계정·명령은 콘솔에서 받은 값(<see cref="MacBuildRemote"/>)의 사본이라, 콘솔에 닿지 않아도 지난번 값으로 빌드한다.
+    /// </summary>
     internal static class MacBuildSettings
     {
         // 0.11.11 에서 넣은 접속 값을 그대로 읽게 접두어는 바꾸지 않는다.

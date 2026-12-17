@@ -7,12 +7,13 @@ namespace TrueBase.Editor.MacBuild
 {
     /// <summary>
     /// <c>TrueSoft &gt; Supabase &gt; 맥에서 빌드</c> — 깃허브에 올린 커밋 번호를 맥에 보내 맥이 빌드·업로드한다.
-    /// 맥 접속 값은 PC 마다 따로 둔다.
+    /// 맥 접속 값은 운영 콘솔에서 저절로 받는다. PC 마다 할 일은 「이 PC 등록」 한 번이다.
     /// </summary>
     internal sealed class MacBuildWindow : EditorWindow
     {
         private const int ShownLines = 300;
         private const int ShownChars = 12000;
+        private const double RecheckSeconds = 600;
 
         private static readonly string[] PlatformNames = { "iOS", "안드로이드" };
         private static readonly string[] StoreNames = { "구글 플레이", "원스토어" };
@@ -20,9 +21,12 @@ namespace TrueBase.Editor.MacBuild
 
         private bool _showMac;
         private string _buildNumber = "";
-        private string _checkMessage;
-        private bool _checkOk;
-        private bool _checking;
+        // 다시 컴파일해도 확인 결과를 지킨다. 확인 중 표시는 컴파일로 확인이 끊기면 남지 않아야 한다.
+        [SerializeField] private string _fetchError;
+        [SerializeField] private string _checkMessage;
+        [SerializeField] private double _checkedAt;
+        [SerializeField] private bool _checkOk;
+        [NonSerialized] private bool _checking;
         private Vector2 _scroll;
         private bool _follow = true;
         private Rect _logRect;
@@ -41,6 +45,18 @@ namespace TrueBase.Editor.MacBuild
         private void OnEnable()
         {
             _showMac = !MacBuildSettings.IsConfigured;
+            CheckIfStale();
+        }
+
+        private void OnFocus() => CheckIfStale();
+
+        // 창을 오래 열어 둔 사이 콘솔에서 맥 주소를 바꿨을 수 있다. 컴파일마다 다시 묻지는 않는다.
+        private void CheckIfStale()
+        {
+            var now = EditorApplication.timeSinceStartup;
+            var unknown = !_checkOk && string.IsNullOrEmpty(_checkMessage) && string.IsNullOrEmpty(_fetchError);
+            if (unknown || now < _checkedAt || now - _checkedAt > RecheckSeconds)
+                Check();
         }
 
         private void Update()
@@ -87,24 +103,34 @@ namespace TrueBase.Editor.MacBuild
 
         private void DrawMac()
         {
-            _showMac = EditorGUILayout.Foldout(_showMac, MacBuildSettings.IsConfigured ? "맥 연결  " + MacBuildSettings.Target : "맥 연결", true);
+            var title = MacBuildSettings.IsConfigured ? "맥 연결  " + MacBuildSettings.Target : "맥 연결";
+            if (_checking)
+                title += "  확인 중…";
+            else if (_checkOk)
+                title += "  연결됨";
+            _showMac = EditorGUILayout.Foldout(_showMac, title, true);
             if (!_showMac)
                 return;
 
             using (new EditorGUI.IndentLevelScope())
             {
+                if (_fetchError != null)
+                    GeneratorEditorCommon.DrawConnectionSetup(MacBuildRemote.Settings, needsSecret: true);
+
+                if (MacBuildSettings.IsConfigured)
+                {
+                    EditorGUILayout.LabelField("주소", MacBuildSettings.Host);
+                    EditorGUILayout.LabelField("계정", MacBuildSettings.User);
+                    EditorGUILayout.LabelField("맥 빌드 명령", MacBuildSettings.RemoteCommand);
+                }
+
                 EditorGUI.BeginChangeCheck();
-                var host = EditorGUILayout.TextField("주소", MacBuildSettings.Host);
-                var user = EditorGUILayout.TextField("계정", MacBuildSettings.User);
                 var key = EditorGUILayout.TextField("접속 키", MacBuildSettings.KeyFile);
                 Hint("비우면 이 PC 의 기본 키");
-                var command = EditorGUILayout.TextField("맥 빌드 명령", MacBuildSettings.RemoteCommand);
                 if (EditorGUI.EndChangeCheck())
                 {
-                    MacBuildSettings.Host = host;
-                    MacBuildSettings.User = user;
                     MacBuildSettings.KeyFile = key;
-                    MacBuildSettings.RemoteCommand = command;
+                    _checkOk = false;
                     _checkMessage = null;
                 }
             }
@@ -115,29 +141,42 @@ namespace TrueBase.Editor.MacBuild
                 GUILayout.FlexibleSpace();
                 using (new EditorGUI.DisabledScope(_checking))
                 {
-                    if (GUILayout.Button(_checking ? "확인 중…" : "접속 확인", GUILayout.Width(100)))
+                    if (GUILayout.Button("다시 확인", GUILayout.Width(100)))
                         Check();
                 }
-                if (GUILayout.Button("이 PC 등록", GUILayout.Width(100)))
+                using (new EditorGUI.DisabledScope(!MacBuildSettings.IsConfigured))
                 {
-                    MacBuildConnection.RegisterThisPc();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button("이 PC 등록", GUILayout.Width(100)))
+                    {
+                        MacBuildConnection.RegisterThisPc();
+                        GUIUtility.ExitGUI();
+                    }
                 }
             }
 
-            if (!string.IsNullOrEmpty(_checkMessage))
-                EditorGUILayout.HelpBox(_checkMessage, _checkOk ? MessageType.Info : MessageType.Warning);
+            if (!string.IsNullOrEmpty(_fetchError) && MacBuildRemote.HasToken)
+                EditorGUILayout.HelpBox(MacBuildSettings.IsConfigured ? _fetchError + "\n지난번에 받은 값을 씁니다." : _fetchError, MessageType.Warning);
+            if (!string.IsNullOrEmpty(_checkMessage) && !_checkOk)
+                EditorGUILayout.HelpBox(_checkMessage, MessageType.Warning);
         }
 
+        /// <summary>콘솔에서 맥 연결 값을 받고, 그 값으로 접속되는지 본다.</summary>
         private async void Check()
         {
+            // 도는 빌드의 취소는 지금 값의 맥으로 간다 — 도는 동안에는 값을 바꾸지 않는다.
+            if (_checking || (MacBuildJob.Current?.Running ?? false))
+                return;
+
             _checking = true;
+            _checkedAt = EditorApplication.timeSinceStartup;
+            _checkOk = false;
             _checkMessage = null;
+            var firstTime = !MacBuildSettings.IsConfigured;
             try
             {
-                var (ok, message) = await MacBuildConnection.CheckAsync();
-                _checkOk = ok;
-                _checkMessage = message;
+                _fetchError = await MacBuildRemote.RefreshAsync();
+                if (MacBuildSettings.IsConfigured)
+                    (_checkOk, _checkMessage) = await MacBuildConnection.CheckAsync();
             }
             catch (Exception e)
             {
@@ -147,6 +186,10 @@ namespace TrueBase.Editor.MacBuild
             finally
             {
                 _checking = false;
+                if (!_checkOk)
+                    _showMac = true;
+                else if (firstTime)
+                    _showMac = false;
                 // 확인하는 사이 창이 닫혔을 수 있다.
                 if (this != null)
                     Repaint();
@@ -224,10 +267,14 @@ namespace TrueBase.Editor.MacBuild
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button("빌드 시작", GUILayout.Width(140), GUILayout.Height(28)))
+                // 확인 중에 시작하면 빌드가 도는 사이 맥 주소가 바뀔 수 있다.
+                using (new EditorGUI.DisabledScope(_checking))
                 {
-                    TryStartBuild();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button("빌드 시작", GUILayout.Width(140), GUILayout.Height(28)))
+                    {
+                        TryStartBuild();
+                        GUIUtility.ExitGUI();
+                    }
                 }
             }
         }
@@ -249,7 +296,7 @@ namespace TrueBase.Editor.MacBuild
             if (!MacBuildSettings.IsConfigured)
             {
                 _showMac = true;
-                EditorUtility.DisplayDialog("맥에서 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
+                EditorUtility.DisplayDialog("맥에서 빌드", "맥 연결 값을 아직 받지 못했습니다.", "확인");
                 return;
             }
 

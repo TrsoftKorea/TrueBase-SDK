@@ -15,7 +15,7 @@ namespace TrueBase.Editor.MacBuild
         public static async Task<(bool Ok, string Message)> CheckAsync()
         {
             if (!MacBuildSettings.IsConfigured)
-                return (false, "맥 주소와 계정을 넣으세요.");
+                return (false, "맥 연결 값을 아직 받지 못했습니다.");
 
             var output = new StringBuilder();
             int code;
@@ -38,7 +38,7 @@ namespace TrueBase.Editor.MacBuild
                 return (false, $"접속은 되지만 맥에 빌드 명령이 없습니다: {MacBuildSettings.RemoteCommand}");
             if (text.Contains("Permission denied"))
                 return (false, "이 PC 가 맥에 등록되지 않았습니다. 「이 PC 등록」을 누르세요.");
-            return (false, "맥에 접속하지 못했습니다. 주소·계정과 맥의 원격 로그인 설정을 확인하세요.\n" + text.Trim());
+            return (false, "맥에 접속하지 못했습니다. 맥이 켜져 있는지, 원격 로그인이 켜져 있는지, 운영 콘솔의 맥 주소가 맞는지 확인하세요.\n" + text.Trim());
         }
 
         /// <summary>
@@ -49,7 +49,7 @@ namespace TrueBase.Editor.MacBuild
         {
             if (!MacBuildSettings.IsConfigured)
             {
-                EditorUtility.DisplayDialog("맥에서 빌드", "맥 주소와 계정을 먼저 넣으세요.", "확인");
+                EditorUtility.DisplayDialog("맥에서 빌드", "맥 연결 값을 아직 받지 못했습니다.", "확인");
                 return;
             }
 
@@ -74,7 +74,7 @@ namespace TrueBase.Editor.MacBuild
             if (Application.platform == RuntimePlatform.WindowsEditor)
             {
                 if (!EditorUtility.DisplayDialog("이 PC 등록",
-                        $"새 창이 열리면 맥({MacBuildSettings.Target})의 로그인 비밀번호를 넣으세요.\nREGISTERED 가 보이면 창을 닫고 「접속 확인」을 누르세요.",
+                        $"새 창이 열리면 맥({MacBuildSettings.Target})의 로그인 비밀번호를 넣으세요.\nREGISTERED 가 보이면 창을 닫고 「다시 확인」을 누르세요.",
                         "창 열기", "취소"))
                     return;
 
