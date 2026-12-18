@@ -235,9 +235,6 @@ namespace TrueBase.Unity
         /// <summary>로그 접두사. 서브클래스에서 재정의하세요.</summary>
         protected virtual string LogTag => "[Supabase.IAP]";
 
-        // 서버(Google Play 결제 확인)가 같은 경우에 돌려주는 사유와 같은 글자 — 게임이 한 가지로 가른다.
-        private const string OwnedByOtherAccount = "purchase_owned_by_other_account";
-
         /// <summary>
         /// 스토어 연결 직후 호출됩니다. Google Play 파사드는 이 시점에 현재 계정을
         /// <c>SetObfuscatedAccountId</c>로 심어, 결제 시점 계정과 검증 시점 계정이 달라지는 것을
@@ -324,15 +321,21 @@ namespace TrueBase.Unity
             try   { orderId = pendingOrder?.Info?.TransactionID; }
             catch { orderId = null; }
 
-            // 다른 계정이 이 기기에서 시작한 결제면 지급하지 않고 대기로 남긴다. 원래 계정이 로그인하면 그때 지급된다.
+            string storeAccount = null;
+#if UNITY_IAP_V5_1
+            try   { storeAccount = pendingOrder?.Info?.Google?.ObfuscatedAccountId; }
+            catch { storeAccount = null; }
+#endif
+
+            // 다른 계정이 이 기기에서 시작한 결제면 지급하지 않고 대기로 남긴다. 그 계정으로 앱을 다시 실행하면 지급된다.
             var current = SupabaseSDK.CurrentAccountId;
             if (!string.IsNullOrEmpty(current) && !string.IsNullOrEmpty(productId))
             {
-                var owner = PurchaseOwners.OwnerOf(orderId, productId, current);
+                var owner = PurchaseOwners.OwnerOf(orderId, productId, current, storeAccount);
                 if (owner != null && owner != current)
                 {
-                    Debug.LogWarning($"{LogTag} 다른 계정이 시작한 결제라 지급하지 않고 남겨 둡니다. 그 계정이 로그인하면 지급됩니다. product={productId}");
-                    Raise(OnPurchaseEnded, IAPPurchaseEndInfo.Of(productId, IAPPurchaseStatus.Rejected, OwnedByOtherAccount));
+                    Debug.LogWarning($"{LogTag} 다른 계정이 시작한 결제라 지급하지 않고 남겨 둡니다. 그 계정으로 앱을 다시 실행하면 지급됩니다. product={productId}");
+                    Raise(OnPurchaseEnded, IAPPurchaseEndInfo.Of(productId, IAPPurchaseStatus.OtherAccount, SupabaseSDK.PurchaseOwnedByOtherAccount));
                     return;
                 }
             }
@@ -364,6 +367,9 @@ namespace TrueBase.Unity
                 Debug.LogError($"{LogTag} 결제 처리 중 예외: {e.Message}, product={productId}");
                 end = IAPPurchaseEndInfo.Of(productId, IAPPurchaseStatus.VerifyFailed, e.Message);
             }
+            // 서버가 다른 계정의 결제로 거부한 것도 기기 판정과 같은 끝으로 알린다 — 결제는 확정하지 않아 대기로 남는다.
+            if (end.Status == IAPPurchaseStatus.Rejected && end.Reason == SupabaseSDK.PurchaseOwnedByOtherAccount)
+                end.Status = IAPPurchaseStatus.OtherAccount;
             if (end.Status == IAPPurchaseStatus.Granted)
                 PurchaseOwners.Finished(orderId);
             Raise(OnPurchaseEnded, end);

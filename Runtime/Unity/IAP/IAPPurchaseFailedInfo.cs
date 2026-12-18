@@ -26,6 +26,8 @@ namespace TrueBase.Unity
         InvalidReceipt,
         /// <summary>스토어 결제가 끝나지 않았습니다(취소 포함). <see cref="BaseIAPFacade.OnPurchaseFailed"/>도 함께 옵니다.</summary>
         StoreFailed,
+        /// <summary>다른 계정이 시작한 결제라 지급하지 않았습니다. 결제는 대기로 남아, 그 계정으로 앱을 다시 실행해 초기화할 때 지급됩니다.</summary>
+        OtherAccount,
     }
 
     /// <summary>

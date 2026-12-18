@@ -4463,6 +4463,8 @@ namespace TrueBase.Unity
             var result = await VerifyGooglePlayPurchaseAsync(purchaseToken, productId, packageName, priceAmount, priceCurrency, rawReceipt);
             if (!result.IsSuccess)
             {
+                if (IsOwnedByOtherAccount(result))
+                    return (true, new GooglePlayPurchaseResponse { ok = false, reason = PurchaseOwnedByOtherAccount });
                 if (_enableApiResultLogs)
                     Debug.LogWarning($"{tag} {result.ErrorCode}");
                 return (false, default);
@@ -4500,6 +4502,8 @@ namespace TrueBase.Unity
             var result = await VerifyApplePurchaseAsync(jwsToken, productId, bundleId);
             if (!result.IsSuccess)
             {
+                if (IsOwnedByOtherAccount(result))
+                    return (true, new AppleIAPPurchaseResponse { ok = false, reason = PurchaseOwnedByOtherAccount });
                 if (_enableApiResultLogs)
                     Debug.LogWarning($"{tag} {result.ErrorCode}");
                 return (false, default);
@@ -4544,6 +4548,8 @@ namespace TrueBase.Unity
             var result = await VerifyApplePurchaseLegacyAsync(receipt, productId, bundleId, rawReceipt);
             if (!result.IsSuccess)
             {
+                if (IsOwnedByOtherAccount(result))
+                    return (true, new AppleIAPPurchaseResponse { ok = false, reason = PurchaseOwnedByOtherAccount });
                 if (_enableApiResultLogs)
                     Debug.LogWarning($"{tag} {result.ErrorCode}");
                 return (false, default);
@@ -4577,6 +4583,15 @@ namespace TrueBase.Unity
 
         /// <summary>내부: 현재 로그인된 계정의 account_id. 세션이 없으면 null.</summary>
         internal static string CurrentAccountId => _currentSession?.User?.Id;
+
+        /// <summary>내부: 다른 계정이 시작한 결제. 결제 확인 서버 함수가 409 로 돌려주는 사유와 같은 글자다.</summary>
+        internal const string PurchaseOwnedByOtherAccount = "purchase_owned_by_other_account";
+
+        // 서버가 다른 계정의 결제라 거절한 것은 확인 실패가 아니다 — 거부 응답으로 바꿔 기기 판정과 같은 끝으로 보낸다.
+        private static bool IsOwnedByOtherAccount(SupabaseResult result)
+            => result.ErrorCode != null
+               && result.ErrorCode.StartsWith("http_409", StringComparison.Ordinal)
+               && result.ErrorCode.Contains(PurchaseOwnedByOtherAccount);
 
         private static IDisposable _activeIapFacade;
 

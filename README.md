@@ -9,10 +9,10 @@ Unity에서 Supabase Auth, REST, Edge Functions를 사용하기 위한 UPM 패�
 **Window > Package Manager > + > Add package from git URL**
 
 ```
-https://github.com/trsoftkorea/TrueSoft.Supabase.git
+https://github.com/TrsoftKorea/TrueBase-SDK.git
 ```
 
-특정 버전 설치 시 `#버전`을 추가합니다 (예: `...git#0.1.0`).
+특정 버전 설치 시 `#v버전`을 추가합니다 (예: `...git#v0.13.1`).
 
 ---
 
