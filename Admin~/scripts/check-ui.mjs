@@ -354,31 +354,19 @@ const RULES = [
     // 「믿을 앱 서명」처럼 꾸미는 말로 지은 이름은 흔한 이름이 아니라 읽다 멈칫한다(2026-12-18 사용자 "일반적이지 않은 제목이야", 같은 날
     // "모든 이름에도"). 제목·메뉴·탭·버튼·입력칸 이름·표 머리·선택지를 본다. 판정은 전역 템플릿 U35(~/.claude/templates/web/scripts/check-ui.mjs)와
     // 같다 — 받침 ㄹ 로만 보면 연결·환불·키를 이 걸려 동사 꼴만 좁혔고, 역할·분할·관할은 낱말 자체가 명사라 뺀다. 다음 낱말이 때·수·뿐·만큼·듯·지·줄로
-    // 시작하면 이름이 아니라 문장이다. 확인창의 「~할까요?」는 그 낱말이 「~할까요」라 안 걸린다.
+    // 시작하면 이름이 아니라 문장이다. 요소 글은 여는 태그·안쪽 태그·{식} 을 걷어 낸 글자 덩이마다 본다 — 여는 태그의 `=>`·앞에 선 아이콘·{n} 에서
+    // 끊으면 버튼 글 대부분을 못 본다(2026-12-18 템플릿 리뷰).
     find: (t) => {
       const m = maskComments(t)
-      const VERB = /^(?:[가-힣]*(?:할|될|볼|낼|쓸|올|갈|킬|꿀|칠|릴)|[가-힣]*(?:믿|넣|받|찾|읽|닫|잃|놓|얻|붙|잡)을|고를|부를|만들|지울|바꿀|보낼)$/
-      const NOUN = /^(?:역할|분할|관할)$/
-      const FOLLOW_OK = /^(?:때|수|뿐|만큼|듯|지|줄)/
-      const bad = (text) => {
-        const w = String(text ?? '').split(/\s+/).filter(Boolean)
-        return w.some((x, i) => { const k = x.replace(/[^가-힣]/g, ''); return i < w.length - 1 && VERB.test(k) && !NOUN.test(k) && !FOLLOW_OK.test(w[i + 1]) })
-      }
       const out = []
       // 이름 인자와 객체 칸 — title="…" · label={'…'} · header: '…'(표 머리) · 메뉴·탭·선택지의 label: '…'
-      for (const x of m.matchAll(/\b(?:title|label|name|header|cardTitle|confirmLabel|emptyLabel)\s*(?:=\s*\{?|:\s*)(["'`])((?:(?!\1)[^\n])*)\1/g)) if (bad(x[2])) out.push(x)
-      // 글자가 이름인 태그 — 표 머리·선택지·입력칸 이름·버튼(아이콘·값이 섞인 버튼 글은 그 둘을 걷어 낸다)
-      for (const x of m.matchAll(/<(?:label|th|option|button)\b[^>]*>([^<{]*)</g)) if (bad(x[1])) out.push(x)
-      for (const b of m.matchAll(/<(?:Button|ButtonLink)\b/g)) {
-        const end = jsxTagEnd(m, b.index + b[0].length)
-        if (end < 0 || m.slice(b.index, end).trimEnd().endsWith('/')) continue
-        const close = m.indexOf('</Button', end)
-        if (close > 0 && bad(m.slice(end + 1, close).replace(/<[^>]*>|\{[^}]*\}/g, ' '))) out.push(b)
-      }
+      for (const x of m.matchAll(/\b(?:title|label|name|header|cardTitle|confirmLabel|emptyLabel)\s*(?:=\s*\{?|:\s*)(["'`])((?:(?!\1)[^\n])*)\1/g)) if (futureName(x[2])) out.push(x)
+      // 글자가 이름인 요소 — 표 머리·선택지·입력칸 이름·버튼
+      for (const x of m.matchAll(/<(label|th|option|button|Button|ButtonLink)\b(?:(?!<\/\1>)[\s\S]){0,800}?<\/\1>/g)) if (elementTexts(x[0]).some(futureName)) out.push(x)
       return out
     },
-    bad: '<CardHeader title="믿을 앱 서명" />\n<Button onClick={go}><Plus />보낼 우편 추가</Button>\n<th>넣을 값</th>\nconst TABS = [{ key: \'a\', label: \'고를 항목\' }]',
-    good: '<CardHeader title="허용 앱 서명" />\n<CardHeader title="역할 이름" />\n<ConfirmDialog title="취소할까요?" />\n<FormField label="받을 수 있는 횟수" />\n<Button title="지울 수 있는 항목만">삭제</Button>\n<Button>연결 끊기</Button>',
+    bad: '<CardHeader title="믿을 앱 서명" />\n<Button onClick={() => { go() }}><Plus />보낼 우편 {n}통</Button>\n<th>넣을 값</th>\n<th>입력할 수량</th>\nconst TABS = [{ key: \'a\', label: \'고를 항목\' }]',
+    good: '<CardHeader title="허용 앱 서명" />\n<CardHeader title="역할 이름" />\n<ConfirmDialog title="취소할까요?" />\n<ConfirmDialog title="삭제할 항목을 지울까요?" />\n<FormField label="받을 수 있는 횟수" />\n<Button title="지울 수 있는 항목만" onClick={() => go()}><Plus />삭제</Button>\n<Button>연결 끊기</Button>\n<th>할 일 목록</th>\n<th>입력할 때마다</th>\n<th>스킬 목록</th>',
   },
   {
     id: 'U8', name: '브라우저 기본 알림·확인 창', fix: 'ConfirmDialog·ErrorBanner 를 쓴다',
@@ -413,6 +401,24 @@ const EXEMPT = {
 
 // U23 — 버튼 글에 붙는 고르기 수식어.
 const PICK_WORDS = /고른|선택한|선택된|선택됨|고름/
+
+// U34 — 「~할 + 이름」 판정. 전역 템플릿 U35(~/.claude/templates/web/scripts/check-ui.mjs)와 같은 식이다 — 고치면 그쪽과 대조한다.
+const FUTURE_VERB = /^(?:[가-힣]*(?:할|될|볼|낼|쓸|올|갈|킬|꿀|칠|릴)|[가-힣]*(?:믿|넣|받|찾|읽|닫|잃|놓|얻|붙|잡)을|고를|부를|만들|지울|바꿀|보낼)$/
+const FUTURE_NOUN = /^(?:역할|분할|관할|스킬|색칠|꿀|릴|드릴|스릴)$/
+// 뒤 낱말은 통째로 본다(조사만 붙어도 됨) — 앞 글자만 보면 「입력할 수량」이 「수」로 통과한다.
+const FUTURE_FOLLOW_OK = /^(?:때|수|뿐|만큼|만한|듯|지|줄)(?:[이가은는을를도만의에]|에는|에도|까지|마다|부터)?$/
+function futureName(text) {
+  const s = String(text ?? '').trim()
+  if (/(?:[?.!]|다|요|까)$/.test(s)) return false // 문장은 이름이 아니다
+  const w = s.split(/\s+/).filter(Boolean).map((x) => x.replace(/[^가-힣]/g, ''))
+  return w.some((k, i) => i < w.length - 1 && FUTURE_VERB.test(k) && !FUTURE_NOUN.test(k) && !FUTURE_FOLLOW_OK.test(w[i + 1]) && !(k.endsWith('할') && w[i + 1] === '일'))
+}
+// 요소 하나(<Button …>…</Button>)에서 사람이 읽는 글자 덩이를 꺼낸다 — 여는 태그·안쪽 태그·{식} 자리에서 끊는다.
+function elementTexts(el) {
+  let inner = el.slice(tagEnd(el, 1) + 1, el.lastIndexOf('</'))
+  for (let i = 0; i < 4 && /\{[^{}]*\}/.test(inner); i++) inner = inner.replace(/\{[^{}]*\}/g, '\n')
+  return inner.replace(/<[^>]*>/g, '\n').split('\n').map((x) => x.trim()).filter(Boolean)
+}
 
 // U11 — 한글 뒤(붙거나 한 칸) · 영문/숫자/마침표 뒤 한 칸 · 값({…}) 뒤 한 칸의 여는 괄호.
 const ASIDE_PAREN = /[가-힣]\s?\(|[A-Za-z0-9.%] \(|\} \(/
