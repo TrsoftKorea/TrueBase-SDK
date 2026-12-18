@@ -126,3 +126,5 @@ rpc ts_public_data_get p_account_id
 rpc ts_public_data_set p_data
 rpc ts_user_data_copy_from p_player
 rpc ts_request_withdrawal_at p_at
+edge app-verify
+rpc ts_cheat_report p_fields

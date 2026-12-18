@@ -149,7 +149,8 @@ export default defineConfig({
               { text: '저장 실패 알림', link: '/guide/user-data/save-status' },
               { text: '저장 횟수 확인', link: '/guide/user-data/save-count' },
               { text: '세이브 삭제', link: '/guide/user-data/delete' },
-              { text: '플레이어 데이터 복사', link: '/guide/user-data/copy' }
+              { text: '플레이어 데이터 복사', link: '/guide/user-data/copy' },
+              { text: '데이터 변조 방지', link: '/guide/user-data/protect' }
             ]
           }
         ]

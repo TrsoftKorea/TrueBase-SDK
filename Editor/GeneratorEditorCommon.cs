@@ -17,6 +17,10 @@ namespace TrueBase.Editor
         public const string PrefsKeyGeneratorToken = "TrueBase.ClassGenerator.GeneratorToken";
 
         /// <summary>EditorPrefs에 저장된 생성기 토큰을 읽습니다. 없으면 빈 문자열.</summary>
+        public const string TokenHint = "운영 콘솔 설정 › 서비스 연결 › Supabase 의 연결 정보에서 발급한 토큰을 그대로 붙여 넣기";
+
+        public const string ClassNameHint = "영문으로 시작하는 C# 클래스 이름. 영문과 숫자, 밑줄만";
+
         public static string GetGeneratorToken() => ProjectPrefs.GetString(PrefsKeyGeneratorToken, "");
 
         /// <summary>생성기 토큰을 저장합니다. 예전에 저장해 둔 프로젝트 Secret key 가 남아 있으면 함께 지웁니다.</summary>
@@ -345,11 +349,9 @@ namespace TrueBase.Editor
                     if (GUILayout.Button(new GUIContent("설정 열기", "SupabaseSettings 에셋을 선택합니다 — URL·타임아웃 등을 고칠 때"), GUILayout.Width(70)))
                         PingSettings(settings);
                 }
+                EditorHint.Draw(TokenHint);
                 if (string.IsNullOrWhiteSpace(GetGeneratorToken()))
-                {
-                    EditorGUILayout.HelpBox("운영 콘솔 설정 › 서비스 연결 › Supabase에서 발급한 생성기 토큰을 넣습니다.", MessageType.Info);
                     ready = false;
-                }
             }
             else
             {

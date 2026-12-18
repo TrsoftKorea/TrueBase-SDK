@@ -100,7 +100,7 @@ public class FirstRun : MonoBehaviour
 
 ## 안 될 때 {#trouble}
 
-| 보이는 것 | 확인할 곳 |
+| 보이는 것 | 확인 위치 |
 |---|---|
 | `Supabase`를 찾을 수 없다는 컴파일 오류 | 파일 맨 위 `using TrueBase.Unity;`가 빠졌거나 [패키지](/guide/start/install)가 설치되지 않았습니다 |
 | `PlayerSave`를 찾을 수 없다는 컴파일 오류 | [세이브 클래스 생성](#class)에서 **저장**까지 눌렀는지 확인합니다 |

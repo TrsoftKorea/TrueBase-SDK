@@ -37,7 +37,7 @@ string playerId  = result.Profile.PlayerUserId;   // 내 플레이어 ID
 
 ## 어느 ID를 넣나 {#which}
 
-| 하려는 일 | 넣을 ID |
+| 하려는 일 | ID 종류 |
 |---|---|
 | [닉네임 조회](/guide/display-name/nickname/get-other) | 플레이어 ID. 계정 ID도 됩니다 |
 | [공개 프로필 조회](/guide/display-name/profile) | 플레이어 ID만 됩니다 |

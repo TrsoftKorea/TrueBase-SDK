@@ -73,6 +73,7 @@ namespace TrueBase.Core.Data
                 if (v == null) return default;
                 if (v is T direct) return direct;
                 if (target.IsEnum) return (T)Enum.ToObject(target, v);
+                if (SafeValueConverter.IsSafe(target)) return (T)SafeValueConverter.FromPlain(target, v);
                 if (target.IsPrimitive || target == typeof(string) || target == typeof(decimal))
                     return (T)Convert.ChangeType(v, target);
             }

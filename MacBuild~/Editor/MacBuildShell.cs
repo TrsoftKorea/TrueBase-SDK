@@ -143,6 +143,40 @@ namespace TrueBase.Editor.MacBuild
             return process.ExitCode;
         }
 
+        /// <summary>
+        /// zsh 스크립트를 맥에 보내 돌리고 출력 줄과 끝 코드를 돌려준다. 스크립트는 명령줄이 아니라 표준 입력으로 가서
+        /// 맥의 임시 파일(본인만 읽음)에 쓰인 뒤 실행되고 지워진다 — 안에 든 비밀번호가 프로세스 목록에 보이지 않고,
+        /// 스크립트 속 명령이 표준 입력을 읽어도 스크립트를 먹지 않는다.
+        /// </summary>
+        public static async Task<(int Code, List<string> Lines)> RunRemoteScriptAsync(string script, int timeoutMs = 120_000)
+        {
+            const string command = "t=$(mktemp) && cat > \"$t\" && /bin/zsh \"$t\" </dev/null; c=$?; rm -f \"$t\"; exit $c";
+            var lines = new List<string>();
+            using var process = StartProcess(Ssh, SshArguments(command));
+            process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (lines) lines.Add(e.Data.TrimEnd('\r')); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (lines) lines.Add(e.Data.TrimEnd('\r')); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            var data = new UTF8Encoding(false).GetBytes(script.Replace("\r\n", "\n"));
+            await process.StandardInput.BaseStream.WriteAsync(data, 0, data.Length).ConfigureAwait(false);
+            process.StandardInput.Close();
+            if (!await Task.Run(() => process.WaitForExit(timeoutMs)).ConfigureAwait(false))
+            {
+                Kill(process);
+                throw new MacBuildException($"맥이 {timeoutMs / 1000}초 안에 끝내지 않았습니다.");
+            }
+            process.WaitForExit(); // 남은 출력 이벤트까지 받는다.
+            lock (lines)
+                return (process.ExitCode, new List<string>(lines));
+        }
+
+        /// <summary>맥 스크립트에 파일 내용을 넣는 줄. base64 라 내용에 어떤 글자가 있어도 스크립트가 깨지지 않는다.</summary>
+        public static string RemoteFile(string remotePathExpression, byte[] data)
+        {
+            var b64 = Convert.ToBase64String(data, Base64FormattingOptions.InsertLineBreaks).Replace("\r\n", "\n");
+            return $"base64 -D > {remotePathExpression} <<'TB_B64_END'\n{b64}\nTB_B64_END\n";
+        }
+
         public static void Kill(Process process)
         {
             try

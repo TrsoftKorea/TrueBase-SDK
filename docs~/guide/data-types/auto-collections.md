@@ -107,7 +107,7 @@ PlayerSave.Scores[2].EnsureCount(3);       // 한 행만 3열로
 | `Inner(key)` | `AutoDict2D` | 안쪽 딕셔너리 |
 | `SetInner(key, 값)` | `AutoDict2D` | 안쪽 딕셔너리를 통째로 바꿈 |
 
-## 주의할 점 {#caution}
+## 주의 사항 {#caution}
 
 ::: warning `List`로 바꿔 담지 마세요
 `List<int> list = PlayerSave.StageClears;`처럼 담으면 없는 자리를 읽을 때 오류가 납니다. 변수와 파라미터도 `AutoList<int>`로 둡니다. 잘못 담으면 컴파일 경고 `TB0001`이 뜹니다.

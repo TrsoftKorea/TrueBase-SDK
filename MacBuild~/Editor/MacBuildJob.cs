@@ -116,6 +116,12 @@ namespace TrueBase.Editor.MacBuild
                 SetStage("커밋 확인");
                 var (commit, repo) = await CheckCommitAsync(token);
 
+                SetStage("맥 빌드 명령 확인");
+                var (scripts, scriptsMessage) = await MacBuildScripts.EnsureAsync();
+                if (scriptsMessage != null)
+                    Log((scripts == MacScriptsState.Failed ? "주의: " : "") + scriptsMessage);
+                token.ThrowIfCancellationRequested();
+
                 SetStage("맥에 요청");
                 await RemoteBuildAsync(commit, repo, token);
 

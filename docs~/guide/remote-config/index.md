@@ -24,7 +24,7 @@
 
 ## 어떤 함수를 쓰나 {#which-pattern}
 
-| 상황 | 쓸 함수 |
+| 상황 | 함수 |
 |------|-----------|
 | 필요한&nbsp;시점에&nbsp;한&nbsp;번&nbsp;읽을&nbsp;때 | **`GetAsync()`** |
 | 값이&nbsp;바뀌는&nbsp;순간&nbsp;반응해야&nbsp;할&nbsp;때 | **`CreateListener()`** |

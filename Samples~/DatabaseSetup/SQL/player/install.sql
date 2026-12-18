@@ -4091,6 +4091,10 @@ declare
   v_cur     jsonb;
   v_new     numeric;
 begin
+  -- 우편이 준 것은 「조작 의심」의 하루 늘어난 양에서 뺀다(11절 ts_cheat_track).
+  -- 게임이 자기에게 보낸 우편(app.mail_grant_self)은 내용을 앱이 정하므로 빼지 않는다 — 빼면 조작한 앱이 감시를 피한다.
+  perform set_config('app.cheat_grant',
+    case when coalesce(current_setting('app.mail_grant_self', true), '') = '1' then '' else '1' end, true);
   for e in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb))
   loop
     v_key := e->>'key';
@@ -4182,6 +4186,7 @@ begin
 
     v_out := v_out || jsonb_build_array(e || jsonb_build_object('granted', v_granted));
   end loop;
+  perform set_config('app.cheat_grant', '', true);
 
   return v_out;
 end;
@@ -4288,7 +4293,9 @@ begin
   from jsonb_array_elements(m.items) with ordinality as t(e, ord);
 
   if p_client_keys is not null then
+    perform set_config('app.mail_grant_self', case when m.sender_type = 'self' then '1' else '' end, true);
     items_out := public.ts_mail_grant_items(items_out, p_client_keys, p_element_spec);
+    perform set_config('app.mail_grant_self', '', true);
   end if;
 
   return items_out;
@@ -4339,7 +4346,7 @@ begin
 
   -- 한 루프에서 검증·갱신·결과 누적(행 잠금 유지)
   for r in
-    select m.id, m.items
+    select m.id, m.items, m.sender_type
     from public.mails m
     where m.account_id = auth.uid()
       and m.deleted_at is null
@@ -4394,7 +4401,9 @@ begin
       where id = r.id;
 
       if p_client_keys is not null then
+        perform set_config('app.mail_grant_self', case when r.sender_type = 'self' then '1' else '' end, true);
         items_out := public.ts_mail_grant_items(items_out, p_client_keys, p_element_spec);
+        perform set_config('app.mail_grant_self', '', true);
       end if;
     exception when raise_exception then
       -- 원소 키 때문에 못 받는 우편은 받음 표시·지급을 이 우편만 되돌리고 건너뛴다. 그 밖의 실패는 지금처럼 전체를 되돌린다.
@@ -8386,6 +8395,7 @@ declare
     'mail_self_once', 'mail_batch_skips', 'mails', 'user_data_resets', 'user_data', 'user_data_logs', 'display_names',
     'leaderboard_scores', 'match_results', 'match_lobby_members', 'match_lobbies', 'friend_requests', 'player_blocks', 'player_public_data',
     'chat_messages', 'chat_mutes', 'push_outbox', 'push_devices', 'push_preferences',
+    'cheat_signals', 'cheat_daily', 'purchase_check_bases', 'app_checks',
     'request_limit_blocks', 'request_limit_counters', 'user_ban_messages', 'apple_auth_tokens',
     'anonymous_recovery_tokens', 'user_sessions', 'account_closures', 'user_profiles'];
   v_t      text;
@@ -8524,6 +8534,892 @@ comment on function public.ts_user_data_copy_from(text) is
   '다른 플레이어의 저장 데이터를 내 계정에 덮어쓴다. 운영 계정의 data_copy 권한 필요. p_player 는 유저 ID 또는 계정 ID.';
 revoke all on function public.ts_user_data_copy_from(text) from public, anon, authenticated;
 grant execute on function public.ts_user_data_copy_from(text) to authenticated;
+
+-- ── 조작 의심 ──────────────────────────────────────────────────────────────
+-- 기기에서 값을 바꾼 흔적과, 서버에 쌓인 데이터만 봐도 이상한 계정을 한 목록(cheat_signals)에 모은다. 운영 콘솔 「조작 의심」.
+-- 아무것도 막지 않는다 — 저장·로그인은 그대로 되고 사람이 보고 판단한다.
+--   memory   기기: 메모리 조작 앱으로 바꾼 값을 SDK 가 알아챔(ts_cheat_report)
+--   value    서버: 다른 플레이어보다 지나치게 큰 값
+--   gain     서버: 하루에 지나치게 많이 늘어난 값
+--   purchase 서버: 결제 기록이 없는데 켜져 있거나 기한이 더 긴 기간형·영구 상품(purchase_checks)
+--   app      기기: 고쳐서 다시 만든 앱(엣지 함수 app-verify)
+-- 기준은 필드마다 사람이 정하지 않고 다른 플레이어 값에서 저절로 정한다(ts_cheat_stats_refresh).
+-- 운영자 수정·우편 지급처럼 서버가 준 것은 늘어난 양에서 뺀다. 게임 처리기가 받는 우편 보상은 구분하지 못한다.
+
+create table if not exists public.cheat_settings (
+  id            int         primary key default 1 check (id = 1),
+  memory_report boolean     not null default true,
+  app_check     boolean     not null default true,
+  trusted_signers text[]    not null default '{}',  -- 스토어 밖에서 나눠 주는 우리 앱의 서명(개발 빌드·다른 스토어). 고친 앱으로 보지 않는다
+  scan_upto     timestamptz,               -- 여기까지 저장된 데이터를 검사했다
+  scanned_at    timestamptz,               -- 마지막 검사가 돈 시각
+  stats_at      timestamptz,               -- 기준을 마지막으로 다시 정한 시각
+  updated_at    timestamptz not null default now(),
+  updated_by    text
+);
+alter table public.cheat_settings add column if not exists trusted_signers text[] not null default '{}';
+insert into public.cheat_settings (id) values (1) on conflict (id) do nothing;
+alter table public.cheat_settings enable row level security;
+
+create table if not exists public.cheat_signals (
+  id          bigint generated always as identity primary key,
+  account_id  uuid        not null references auth.users(id) on delete cascade,
+  kind        text        not null check (kind in ('memory', 'value', 'gain', 'purchase', 'app')),
+  target      text        not null,        -- 데이터 필드(리스트·딕셔너리는 칸[번호]·칸.키) 또는 앱 판정 이름
+  detail      jsonb       not null default '{}'::jsonb,
+  hits        int         not null default 1,
+  first_at    timestamptz not null default now(),
+  last_at     timestamptz not null default now(),
+  status      text        not null default 'open' check (status in ('open', 'normal', 'confirmed')),
+  status_by   text,
+  status_at   timestamptz,
+  unique (account_id, kind, target)
+);
+create index if not exists cheat_signals_status_idx on public.cheat_signals (status, last_at desc);
+alter table public.cheat_signals enable row level security;
+
+-- 계정마다 하루 한 줄. 그날 첫 저장 직전의 숫자(base)를 두었다가 지금 값과 견줘 늘어난 양(gains)을 낸다.
+-- 저장마다 쌓지 않는 이유: 데빌 슬레이어는 한 사람이 하루 800번 넘게 저장한다. 벌고 쓴 것은 서로 지워진 남은 양만 보인다.
+create table if not exists public.cheat_daily (
+  account_id uuid    not null references auth.users(id) on delete cascade,
+  day        date    not null,
+  base       jsonb   not null default '{}'::jsonb,
+  gains      jsonb   not null default '{}'::jsonb,
+  closed     boolean not null default false,  -- 다음 날 첫 저장이 그날 몫을 마감했다
+  skip       boolean not null default false,  -- 처음 접속한 날. 다른 서비스에서 데이터를 옮겨 와 한꺼번에 늘어난다
+  checked    boolean not null default false,
+  primary key (account_id, day)
+);
+create index if not exists cheat_daily_unchecked_idx on public.cheat_daily (day) where closed and not checked;
+create index if not exists cheat_daily_day_idx on public.cheat_daily (day desc);
+alter table public.cheat_daily enable row level security;
+
+create table if not exists public.cheat_field_stats (
+  kind        text        not null check (kind in ('value', 'gain')),
+  target      text        not null,
+  typical     numeric     not null,        -- 가운데 값
+  high        numeric     not null,        -- 상위 1%(표본이 100 미만이면 상위 10%) 자리의 값
+  limit_value numeric     not null,        -- 이보다 크면 의심
+  samples     int         not null,
+  computed_at timestamptz not null default now(),
+  primary key (kind, target)
+);
+alter table public.cheat_field_stats enable row level security;
+
+-- 결제 기록과 대조할 기간형·영구 상품. 콘솔에서 상품마다 한 번 정한다. 여러 상품이 한 필드를 함께 써도 된다(30일·90일).
+create table if not exists public.purchase_checks (
+  product_id text        primary key,
+  target     text        not null,         -- 데이터 필드. 리스트·딕셔너리는 칸[번호]·칸.키
+  kind       text        not null check (kind in ('period', 'permanent')),
+  days       int,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by text,
+  check (kind <> 'period' or days between 1 and 36500)
+);
+alter table public.purchase_checks enable row level security;
+
+-- 정상으로 치는 시작 값. 대조를 켠 때 이미 켜져 있던 값과, 그 뒤 운영자·우편이 준 값. 이 시각 뒤의 결제만 더해서 계산한다.
+create table if not exists public.purchase_check_bases (
+  target     text        not null,
+  account_id uuid        not null references auth.users(id) on delete cascade,
+  until      timestamptz,
+  since      timestamptz not null default now(),
+  primary key (target, account_id)
+);
+create index if not exists purchase_check_bases_account_idx on public.purchase_check_bases (account_id);
+alter table public.purchase_check_bases enable row level security;
+
+-- 정품 앱 확인 결과. challenge 는 한 번 쓰고 지운다.
+create table if not exists public.app_checks (
+  account_id   uuid        primary key references auth.users(id) on delete cascade,
+  challenge    text,
+  challenge_at timestamptz,
+  platform     text,
+  verdict      text        check (verdict in ('ok', 'modified', 'unknown')),
+  detail       jsonb       not null default '{}'::jsonb,
+  app_version  text,
+  checked_at   timestamptz
+);
+create index if not exists app_checks_verdict_idx on public.app_checks (verdict);
+alter table public.app_checks enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- 저장 데이터 한 줄에서 0 이 아닌 숫자를 모두 꺼낸다. 이름은 우편 지급과 같은 꼴(칸 · 칸[번호] · 칸.키).
+-- 한 단계 더 안쪽(클래스 안 숫자, 2차원)과 200칸이 넘는 리스트·딕셔너리는 자리마다 나누지 않고 가장 큰 값 하나로 본다.
+create or replace function public.ts_cheat_numbers(p_row jsonb)
+returns table (target text, v numeric)
+language sql
+immutable
+set search_path = public
+as $$
+  with top as (
+    select e.key as k, e.value as j, jsonb_typeof(e.value) as t
+    from jsonb_each(case when jsonb_typeof(p_row) = 'object' then p_row else '{}'::jsonb end) e
+    where e.key not in ('id', 'account_id', 'user_id', 'server_id', 'created_at', 'updated_at')
+  ), items as (
+    select t.k, '[' as open, (x.o - 1)::text as i, x.e, jsonb_array_length(t.j) > 200 as big
+    from top t cross join lateral jsonb_array_elements(case when t.t = 'array' then t.j else '[]'::jsonb end) with ordinality x(e, o)
+    where t.t = 'array'
+    union all
+    select t.k, '.', x.key, x.value, (select count(*) from jsonb_object_keys(t.j)) > 200
+    from top t cross join lateral jsonb_each(case when t.t = 'object' then t.j else '{}'::jsonb end) x
+    where t.t = 'object'
+  ), inner_items as (
+    select i.k, i.open, '[*]' as tail, x.e
+    from items i cross join lateral jsonb_array_elements(case when jsonb_typeof(i.e) = 'array' then i.e else '[]'::jsonb end) x(e)
+    union all
+    select i.k, i.open, '.' || x.key, x.value
+    from items i cross join lateral jsonb_each(case when jsonb_typeof(i.e) = 'object' then i.e else '{}'::jsonb end) x
+  ), found as (
+    select k as target, j as e from top where t = 'number'
+    union all
+    select case when open = '[' then k || '[' || case when big then '*' else i end || ']'
+                else k || '.' || case when big then '*' else i end end, e
+    from items where jsonb_typeof(e) = 'number'
+    union all
+    select k || case when open = '[' then '[*]' else '.*' end || tail, e
+    from inner_items where jsonb_typeof(e) = 'number'
+  )
+  select f.target, max((f.e #>> '{}')::numeric) from found f group by f.target having max((f.e #>> '{}')::numeric) <> 0;
+$$;
+
+create or replace function public.ts_cheat_base(p_row jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(jsonb_object_agg(n.target, n.v), '{}'::jsonb) from public.ts_cheat_numbers(p_row) n;
+$$;
+
+create or replace function public.ts_cheat_gains(p_base jsonb, p_now jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(jsonb_object_agg(e.key, (e.value #>> '{}')::numeric - coalesce((p_base ->> e.key)::numeric, 0)), '{}'::jsonb)
+  from jsonb_each(p_now) e
+  where (e.value #>> '{}')::numeric > coalesce((p_base ->> e.key)::numeric, 0);
+$$;
+
+-- 저장 데이터에서 이름(칸 · 칸[번호] · 칸.키)이 가리키는 값.
+create or replace function public.ts_user_data_pick(p_row jsonb, p_target text)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_row ? p_target then p_row -> p_target
+    when p_target ~ '^[^\[]+\[[0-9]+\]$' then p_row #> array[substring(p_target from '^([^\[]+)\['), substring(p_target from '\[([0-9]+)\]$')]
+    when position('.' in p_target) > 1 then p_row #> array[split_part(p_target, '.', 1), substring(p_target from position('.' in p_target) + 1)]
+  end;
+$$;
+
+-- 기한 값 읽기. 게임마다 적는 꼴이 달라 크기로 가른다: 초 · 밀리초 · .NET ticks · OADate(1899-12-30 부터의 날수) · 날짜 글자.
+-- 시간대를 모르는 꼴은 게임 시간대로 읽는다. 하루 안쪽의 어긋남은 대조가 넘겨 준다.
+create or replace function public.ts_cheat_time(p_value jsonb)
+returns timestamptz
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  v_text text := nullif(btrim(coalesce(p_value #>> '{}', '')), '');
+  n      numeric;
+begin
+  if v_text is null or jsonb_typeof(p_value) not in ('number', 'string') then
+    return null;
+  end if;
+  if v_text ~ '^-?[0-9]+(\.[0-9]+)?$' then
+    n := v_text::numeric;
+    if n >= 3155378975999999999 then return 'infinity'; end if;
+    if n > 1e17 then return to_timestamp(((n - 621355968000000000) / 1e7)::double precision); end if;
+    if n > 1e14 then return 'infinity'; end if;
+    if n > 1e11 then return to_timestamp((n / 1000)::double precision); end if;
+    if n > 1e8  then return to_timestamp(n::double precision); end if;
+    if n between 20000 and 200000 then
+      return (timestamp '1899-12-30' + (n::double precision * interval '1 day')) at time zone public.ts_game_time_zone();
+    end if;
+    return null;
+  end if;
+  return v_text::timestamptz;
+exception when others then
+  return null;
+end;
+$$;
+
+-- 영구 상품이 켜져 있는지. 참 · 0 보다 큰 수 · 빈 글자나 'false'·'0' 이 아닌 글자.
+create or replace function public.ts_cheat_is_on(p_value jsonb)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select case jsonb_typeof(p_value)
+    when 'boolean' then p_value = 'true'::jsonb
+    when 'number'  then (p_value #>> '{}')::numeric > 0
+    when 'string'  then lower(btrim(p_value #>> '{}')) not in ('', 'false', '0')
+    else false end;
+$$;
+
+-- 같은 계정·종류·대상은 한 줄로 모은다. 검사가 되풀이해 찾는 것은 하루 한 번만 센다(p_every_time 은 부를 때마다).
+-- 운영자가 정상이라고 한 줄은 다시 열지 않는다.
+create or replace function public.ts_cheat_signal(p_account uuid, p_kind text, p_target text, p_detail jsonb, p_every_time boolean default false)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.cheat_signals as s (account_id, kind, target, detail)
+  values (p_account, p_kind, p_target, coalesce(p_detail, '{}'::jsonb))
+  on conflict (account_id, kind, target) do update
+    set hits    = s.hits + case when p_every_time or s.last_at < now() - interval '20 hours' then 1 else 0 end,
+        detail  = excluded.detail,
+        last_at = case when p_every_time or s.last_at < now() - interval '20 hours' then now() else s.last_at end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 저장할 때 — 하루의 첫 저장에서만 일한다. 서버가 준 값(운영자·복사·우편)은 시작 값에 더해 늘어난 양에서 뺀다.
+-- 여기서 난 오류는 삼킨다. 저장이 먼저다.
+create or replace function public.ts_cheat_track()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_day     date;
+  v_source  text;
+  v_trusted boolean;
+  v_old     jsonb;
+  v_new     jsonb;
+  v_delta   jsonb;
+  c         record;
+begin
+  begin
+    v_day     := public.ts_game_today();
+    v_source  := coalesce(current_setting('app.log_source', true), '');
+    v_trusted := coalesce(current_setting('app.cheat_grant', true), '') = '1' or v_source like 'admin%' or v_source like 'copy:%';
+
+    if not exists (select 1 from public.cheat_daily where account_id = new.account_id and day = v_day) then
+      -- 검사가 그 줄을 잡고 있으면 기다리지 않는다. 다음 저장에서 다시 한다.
+      perform 1 from public.cheat_daily where account_id = new.account_id and not closed for update skip locked;
+      if not found and exists (select 1 from public.cheat_daily where account_id = new.account_id and not closed) then
+        return null;
+      end if;
+      v_old := public.ts_cheat_base(to_jsonb(old));
+      update public.cheat_daily
+         set gains = case when skip then '{}'::jsonb else public.ts_cheat_gains(base, v_old) end, base = '{}'::jsonb, closed = true, checked = skip
+       where account_id = new.account_id and not closed;
+      insert into public.cheat_daily (account_id, day, base, skip)
+      values (new.account_id, v_day, v_old,
+              not exists (select 1 from public.user_daily_activity a where a.account_id = new.account_id and a.day < v_day))
+      on conflict (account_id, day) do nothing;
+    end if;
+
+    if v_trusted then
+      v_old := public.ts_cheat_base(to_jsonb(old));
+      v_new := public.ts_cheat_base(to_jsonb(new));
+      select jsonb_object_agg(k, coalesce((v_new ->> k)::numeric, 0) - coalesce((v_old ->> k)::numeric, 0)) into v_delta
+      from (select jsonb_object_keys(v_old || v_new) as k) x
+      where (v_new -> k) is distinct from (v_old -> k);
+      if v_delta is not null then
+        update public.cheat_daily d
+           set base = d.base || (select jsonb_object_agg(e.key, coalesce((d.base ->> e.key)::numeric, 0) + (e.value #>> '{}')::numeric) from jsonb_each(v_delta) e)
+         where d.account_id = new.account_id and d.day = v_day;
+      end if;
+      for c in select distinct target from public.purchase_checks loop
+        if public.ts_user_data_pick(to_jsonb(new), c.target) is distinct from public.ts_user_data_pick(to_jsonb(old), c.target) then
+          insert into public.purchase_check_bases (target, account_id, until, since)
+          values (c.target, new.account_id, public.ts_cheat_time(public.ts_user_data_pick(to_jsonb(new), c.target)), now())
+          on conflict (target, account_id) do update set until = excluded.until, since = excluded.since;
+        end if;
+      end loop;
+    end if;
+  exception when others then
+    raise warning '[ts_cheat_track] %: %', new.account_id, sqlerrm;
+  end;
+  return null;
+end;
+$$;
+
+drop trigger if exists trg_user_data_cheat_track on public.user_data;
+create trigger trg_user_data_cheat_track
+after update on public.user_data
+for each row execute function public.ts_cheat_track();
+
+-- ---------------------------------------------------------------------------
+-- 기준 다시 정하기 — 하루 한 번. 최근에 저장한 3,000명과 최근 7일의 하루 몫으로 필드마다 기준을 낸다.
+-- 기준 = 높은 쪽 값 × max(100, 높은 쪽 ÷ 가운데). 경험치처럼 자릿수가 크게 벌어지는 필드는 기준도 그만큼 멀어진다.
+-- 높은 쪽은 상위 1% 자리(표본 100 미만은 상위 10% — 그때 상위 1% 는 가장 큰 값 자신이라 조작한 값이 곧 기준이 된다).
+-- 표본이 30 미만인 필드는 판정하지 않는다.
+create or replace function public.ts_cheat_stats_refresh()
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_at timestamptz := now();
+  v_n  int;
+begin
+  insert into public.cheat_field_stats (kind, target, typical, high, limit_value, samples, computed_at)
+  select k.kind, k.target, k.typical, k.high, k.high * greatest(100, k.high / k.typical), k.samples, v_at
+  from (
+    select n.kind, n.target, count(*)::int as samples,
+           percentile_disc(0.5) within group (order by n.v) as typical,
+           case when count(*) >= 100 then percentile_disc(0.99) within group (order by n.v)
+                else percentile_disc(0.9) within group (order by n.v) end as high
+    from (
+      select 'value'::text as kind, x.target, x.v, d.account_id
+      from (select u.account_id, to_jsonb(u) as j from public.user_data u
+             where u.account_id not in (select public.ts_stats_hidden_accounts())
+             order by u.updated_at desc limit 3000) d
+      cross join lateral public.ts_cheat_numbers(d.j) x
+      where x.v > 0
+      union all
+      select 'gain', e.key, (e.value #>> '{}')::numeric, c.account_id
+      from (select account_id, gains from public.cheat_daily
+             where closed and not skip and day >= public.ts_game_today() - 8
+               and account_id not in (select public.ts_stats_hidden_accounts())
+             order by day desc limit 5000) c
+      cross join lateral jsonb_each(c.gains) e
+    ) n
+    group by n.kind, n.target
+    having count(*) >= 30 and count(distinct n.account_id) >= 20
+  ) k
+  on conflict (kind, target) do update
+    set typical = excluded.typical, high = excluded.high, limit_value = excluded.limit_value,
+        samples = excluded.samples, computed_at = excluded.computed_at;
+  get diagnostics v_n = row_count;
+
+  -- 표본이 모자라진 필드의 옛 기준은 치운다.
+  delete from public.cheat_field_stats where computed_at < v_at;
+  -- 마감된 하루 몫은 기준을 내는 데 쓰는 만큼만, 끝내 마감되지 않은 줄(그 뒤 접속 없음)은 8일까지만 둔다.
+  delete from public.cheat_daily where day < public.ts_game_today() - 8;
+  delete from public.cheat_daily c using (
+    select account_id, day from public.cheat_daily where closed and checked order by day desc, account_id offset 5000
+  ) x where c.account_id = x.account_id and c.day = x.day;
+
+  update public.cheat_settings set stats_at = v_at where id = 1;
+  return v_n;
+end;
+$$;
+
+-- 결제 기록으로 계산한 기한·영구 상품과 저장된 값을 맞춰 본다.
+create or replace function public.ts_purchase_check_account(p_account uuid, p_row jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  c          record;
+  p          record;
+  v_value    jsonb;
+  v_until    timestamptz;
+  v_base     public.purchase_check_bases%rowtype;
+  v_expected timestamptz;
+  v_since    timestamptz;
+  v_bought   boolean;
+begin
+  for c in
+    select target, kind, min(created_at) as started_at, array_agg(product_id) as products
+    from public.purchase_checks group by target, kind
+  loop
+    v_value := public.ts_user_data_pick(p_row, c.target);
+    if c.kind = 'permanent' then
+      continue when not coalesce(public.ts_cheat_is_on(v_value), false);
+    else
+      v_until := public.ts_cheat_time(v_value);
+      continue when v_until is null or v_until <= now();
+    end if;
+
+    v_base := null;
+    select * into v_base from public.purchase_check_bases b where b.target = c.target and b.account_id = p_account;
+    v_since := coalesce(v_base.since, c.started_at);
+
+    if c.kind = 'permanent' then
+      continue when v_base.account_id is not null;
+      v_bought := exists (select 1 from public.purchases x
+                           where x.account_id = p_account and x.product_id = any(c.products) and x.refunded_at is null);
+      continue when v_bought;
+    else
+      v_expected := v_base.until;
+      for p in
+        select coalesce(x.granted_at, now()) as at, k.days
+        from public.purchases x join public.purchase_checks k on k.product_id = x.product_id
+        where x.account_id = p_account and x.product_id = any(c.products) and x.refunded_at is null
+          and coalesce(x.granted_at, now()) > v_since - interval '10 minutes'
+        order by 1
+      loop
+        v_expected := greatest(coalesce(v_expected, p.at), p.at) + make_interval(days => p.days);
+      end loop;
+      continue when v_until <= coalesce(v_expected, now()) + interval '1 day';
+    end if;
+
+    -- 우편(쿠폰 포함)으로 받은 것이면 그 값을 새 시작 값으로 삼는다. 우편은 나중에 지워지므로 본 때 적어 둔다.
+    if exists (
+      select 1 from public.mails m
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(m.items) = 'array' then m.items else '[]'::jsonb end) i
+      where m.account_id = p_account and m.items_claimed_at is not null
+        and (c.kind = 'permanent' or m.items_claimed_at > v_since - interval '10 minutes')
+        and i ->> 'key' = any(c.products || c.target)
+    ) then
+      insert into public.purchase_check_bases (target, account_id, until, since)
+      values (c.target, p_account, v_until, now())
+      on conflict (target, account_id) do update set until = excluded.until, since = excluded.since;
+      continue;
+    end if;
+
+    perform public.ts_cheat_signal(p_account, 'purchase', c.target, jsonb_build_object(
+      'check', c.kind,
+      'value', v_value,
+      'until', case when c.kind = 'period' and isfinite(v_until) then v_until end,
+      'expected_until', case when c.kind = 'period' and v_expected > now() then v_expected end,
+      'refunded', exists (select 1 from public.purchases x
+                           where x.account_id = p_account and x.product_id = any(c.products) and x.refunded_at is not null)));
+  end loop;
+end;
+$$;
+
+-- 검사 — 15분마다. 지난 검사 뒤 저장한 계정만 본다. 한 번에 500명까지 보고 나머지는 다음 차례에 이어 간다.
+-- 한 명에 약 17밀리초(데빌 슬레이어, 필드 560개) — 잡고 있는 줄을 오래 쥐지 않게 나눠 돈다.
+create or replace function public.ts_cheat_scan()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_from  timestamptz;
+  v_upto  timestamptz;
+  v_today date := public.ts_game_today();
+  v_n     int := 0;
+  r       record;
+  x       record;
+  v_row   jsonb;
+  v_now   jsonb;
+  v_gains jsonb;
+begin
+  -- 두 번 겹쳐 돌지 않게 줄을 세운다.
+  select scan_upto into v_from from public.cheat_settings where id = 1 for update;
+
+  for r in
+    select u.account_id, u.updated_at, to_jsonb(u) as j from public.user_data u
+    where (v_from is null or u.updated_at > v_from) and u.updated_at <= now() - interval '1 minute'
+    order by u.updated_at
+    limit 500
+  loop
+    v_upto := r.updated_at;
+    continue when r.account_id in (select public.ts_stats_hidden_accounts());
+    v_n   := v_n + 1;
+    v_row := r.j;
+    v_now := public.ts_cheat_base(v_row);
+
+    for x in
+      select e.key as target, (e.value #>> '{}')::numeric as v, s.high, s.typical
+      from jsonb_each(v_now) e join public.cheat_field_stats s on s.kind = 'value' and s.target = e.key
+      where (e.value #>> '{}')::numeric > s.limit_value
+    loop
+      perform public.ts_cheat_signal(r.account_id, 'value', x.target, jsonb_build_object('value', x.v, 'high', x.high, 'typical', x.typical));
+    end loop;
+
+    v_gains := null;
+    update public.cheat_daily c set gains = public.ts_cheat_gains(c.base, v_now)
+     where c.account_id = r.account_id and not c.closed and not c.skip
+     returning c.gains into v_gains;
+    if v_gains is not null then
+      perform public.ts_cheat_check_gains(r.account_id, v_gains, v_today);
+    end if;
+
+    perform public.ts_purchase_check_account(r.account_id, v_row);
+  end loop;
+
+  for r in
+    select account_id, day, gains from public.cheat_daily
+    where closed and not checked
+      and account_id not in (select public.ts_stats_hidden_accounts())
+    order by day limit 500
+  loop
+    perform public.ts_cheat_check_gains(r.account_id, r.gains, r.day);
+    update public.cheat_daily set checked = true where account_id = r.account_id and day = r.day;
+  end loop;
+
+  update public.cheat_settings set scan_upto = coalesce(v_upto, scan_upto), scanned_at = now() where id = 1;
+  return jsonb_build_object('accounts', v_n, 'upto', v_upto);
+end;
+$$;
+
+create or replace function public.ts_cheat_check_gains(p_account uuid, p_gains jsonb, p_day date)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  x record;
+begin
+  for x in
+    select e.key as target, (e.value #>> '{}')::numeric as v, s.high, s.typical
+    from jsonb_each(p_gains) e join public.cheat_field_stats s on s.kind = 'gain' and s.target = e.key
+    where (e.value #>> '{}')::numeric > s.limit_value
+  loop
+    perform public.ts_cheat_signal(p_account, 'gain', x.target,
+      jsonb_build_object('value', x.v, 'high', x.high, 'typical', x.typical, 'day', p_day));
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 게임이 부르는 것 — 메모리에서 바뀐 값을 알아챘을 때. 조작한 앱은 이 알림을 막을 수 있어 잡힌 만큼만 믿는다.
+create or replace function public.ts_cheat_report(p_fields text[])
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  f     text;
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  if not coalesce((select memory_report from public.cheat_settings where id = 1), false)
+     or public.ts_operator_has(v_uid, 'hide_from_stats') then
+    return;
+  end if;
+  -- 실제 데이터 필드와 unknown 만 받는다. 아무 이름이나 받으면 조작한 앱이 이름만 바꿔 줄을 끝없이 늘린다.
+  for f in
+    select distinct x from unnest((coalesce(p_fields, '{}'::text[]))[1:20]) x
+    where x = 'unknown'
+       or exists (select 1 from information_schema.columns c
+                  where c.table_schema = 'public' and c.table_name = 'user_data' and c.column_name = x)
+    limit 20
+  loop
+    perform public.ts_cheat_signal(v_uid, 'memory', f, '{}'::jsonb, true);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 정품 앱 확인 — 엣지 함수 app-verify 전용.
+-- 확인에 쓸 무작위 글자를 하나 만든다. 확인을 꺼 두었으면 null.
+create or replace function public.ts_app_check_start(p_account uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_challenge text;
+begin
+  if not coalesce((select app_check from public.cheat_settings where id = 1), false) then
+    return null;
+  end if;
+  v_challenge := encode(gen_random_bytes(32), 'hex');
+  insert into public.app_checks (account_id, challenge, challenge_at) values (p_account, v_challenge, now())
+  on conflict (account_id) do update set challenge = excluded.challenge, challenge_at = excluded.challenge_at;
+  return v_challenge;
+end;
+$$;
+
+-- 만든 글자를 꺼내며 지운다. 10분이 지났거나 이미 쓴 것이면 null.
+create or replace function public.ts_app_check_take(p_account uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_challenge text;
+  v_at        timestamptz;
+begin
+  select challenge, challenge_at into v_challenge, v_at from public.app_checks where account_id = p_account for update;
+  update public.app_checks set challenge = null, challenge_at = null where account_id = p_account;
+  return case when v_at > now() - interval '10 minutes' then v_challenge end;
+end;
+$$;
+
+create or replace function public.ts_app_check_save(p_account uuid, p_platform text, p_verdict text, p_detail jsonb, p_app_version text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_verdict text := p_verdict;
+begin
+  if p_verdict = 'modified' and p_detail ->> 'reason' = 'not_from_store'
+     and p_detail ->> 'signer' = any(coalesce((select trusted_signers from public.cheat_settings where id = 1), '{}')) then
+    v_verdict := 'ok';
+  end if;
+  insert into public.app_checks (account_id, platform, verdict, detail, app_version, checked_at)
+  values (p_account, p_platform, v_verdict, coalesce(p_detail, '{}'::jsonb), left(p_app_version, 40), now())
+  on conflict (account_id) do update
+    set platform = excluded.platform, verdict = excluded.verdict, detail = excluded.detail,
+        app_version = excluded.app_version, checked_at = excluded.checked_at;
+  if v_verdict = 'modified' and not public.ts_operator_has(p_account, 'hide_from_stats') then
+    perform public.ts_cheat_signal(p_account, 'app', 'modified', coalesce(p_detail, '{}'::jsonb) || jsonb_build_object('platform', p_platform), true);
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 운영 콘솔 (service_role 전용)
+-- 계정마다 한 줄. 그 계정의 기록을 signals 로 묶고 결제 금액·마지막 결제를 함께 준다.
+create or replace function public.ts_admin_cheat_list(
+  p_status    text default 'open',
+  p_kind      text default null,
+  p_search    text default null,
+  p_page      int  default 1,
+  p_page_size int  default 20
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_search text := nullif(btrim(coalesce(p_search, '')), '');
+  v_page   int  := greatest(1, coalesce(p_page, 1));
+  v_size   int  := least(100, greatest(1, coalesce(p_page_size, 20)));
+  v_total  int;
+  v_rows   jsonb;
+begin
+  select coalesce(jsonb_agg(to_jsonb(t) - 'total' order by t.last_at desc, t.account_id), '[]'::jsonb), coalesce(max(t.total), 0)
+    into v_rows, v_total
+  from (
+    select g.account_id, p.user_id, dn.display_name, g.last_at, g.first_at, g.signals,
+           coalesce(p.total_paid_krw, 0) as total_paid_krw,
+           (select max(x.verified_at) from public.purchases x
+             where x.account_id = g.account_id and x.refunded_at is null and x.is_test is not true and x.is_free is not true) as last_paid_at,
+           p.last_activity_at,
+           (select jsonb_build_object('verdict', a.verdict, 'platform', a.platform, 'detail', a.detail, 'checked_at', a.checked_at)
+              from public.app_checks a where a.account_id = g.account_id and a.checked_at is not null) as app_check,
+           count(*) over () as total
+    from (
+      select s.account_id, max(s.last_at) as last_at, min(s.first_at) as first_at,
+             jsonb_agg(jsonb_build_object('id', s.id, 'kind', s.kind, 'target', s.target, 'detail', s.detail, 'hits', s.hits,
+                                          'first_at', s.first_at, 'last_at', s.last_at, 'status', s.status,
+                                          'status_by', s.status_by, 'status_at', s.status_at) order by s.last_at desc, s.id) as signals
+      from public.cheat_signals s
+      where (p_status is null or s.status = p_status) and (p_kind is null or s.kind = p_kind)
+      group by s.account_id
+    ) g
+    left join public.user_profiles p  on p.account_id = g.account_id
+    left join public.display_names dn on dn.account_id = g.account_id
+    where v_search is null
+       or dn.display_name ilike '%' || v_search || '%'
+       or p.user_id = v_search
+       or g.account_id::text ilike v_search || '%'
+    order by g.last_at desc, g.account_id
+    limit v_size offset (v_page - 1) * v_size
+  ) t;
+
+  if v_total = 0 and v_page > 1 then
+    v_total := (public.ts_admin_cheat_list(p_status, p_kind, p_search, 1, 1) ->> 'total')::int;
+  end if;
+  return jsonb_build_object('rows', v_rows, 'total', v_total, 'pageSize', v_size);
+end;
+$$;
+
+create or replace function public.ts_admin_cheat_player(p_account uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'signals', coalesce((select jsonb_agg(to_jsonb(s) - 'account_id' order by s.last_at desc, s.id) from public.cheat_signals s where s.account_id = p_account), '[]'::jsonb),
+    'app_check', (select to_jsonb(a) - 'account_id' - 'challenge' - 'challenge_at' from public.app_checks a where a.account_id = p_account and a.checked_at is not null));
+$$;
+
+-- p_ids 를 비우면 그 계정의 열린 기록 전부.
+create or replace function public.ts_admin_cheat_set_status(p_account uuid, p_ids bigint[], p_status text, p_by text default null)
+returns int
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_n int;
+begin
+  if p_status is null or p_status not in ('open', 'normal', 'confirmed') then
+    raise exception 'cheat_status_invalid';
+  end if;
+  update public.cheat_signals
+     set status = p_status, status_by = p_by, status_at = now()
+   where account_id = p_account
+     and case when p_ids is null then status = 'open' else id = any(p_ids) end;
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+create or replace function public.ts_admin_cheat_summary()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'open_accounts', (select count(distinct account_id) from public.cheat_signals where status = 'open'),
+    'open_by_kind', coalesce((select jsonb_object_agg(kind, n) from (select kind, count(distinct account_id) n from public.cheat_signals where status = 'open' group by kind) k), '{}'::jsonb),
+    'checked_fields', (select count(*) from public.cheat_field_stats where kind = 'value'),
+    'checked_gain_fields', (select count(*) from public.cheat_field_stats where kind = 'gain'),
+    'app_checks', coalesce((select jsonb_object_agg(verdict, n) from (select verdict, count(*) n from public.app_checks where verdict is not null group by verdict) a), '{}'::jsonb),
+    'scanned_at', s.scanned_at, 'stats_at', s.stats_at,
+    'memory_report', s.memory_report, 'app_check', s.app_check, 'trusted_signers', s.trusted_signers, 'updated_at', s.updated_at, 'updated_by', s.updated_by)
+  from public.cheat_settings s where s.id = 1;
+$$;
+
+-- 보낸 것만 바꾼다(null 은 그대로).
+drop function if exists public.ts_admin_cheat_settings_update(boolean, boolean, text);
+create or replace function public.ts_admin_cheat_settings_update(p_memory_report boolean default null, p_app_check boolean default null, p_trusted_signers text[] default null, p_by text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.cheat_settings
+     set memory_report = coalesce(p_memory_report, memory_report), app_check = coalesce(p_app_check, app_check),
+         trusted_signers = coalesce(p_trusted_signers, trusted_signers),
+         updated_at = now(), updated_by = p_by
+   where id = 1;
+  return public.ts_admin_cheat_summary();
+end;
+$$;
+
+create or replace function public.ts_admin_purchase_checks_list()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'checks', coalesce((select jsonb_agg(to_jsonb(c) order by c.product_id) from public.purchase_checks c), '[]'::jsonb),
+    'products', coalesce((select jsonb_agg(x.product_id order by x.product_id) from (select distinct product_id from public.purchases where verified_at > now() - interval '1 year') x), '[]'::jsonb));
+$$;
+
+-- 처음 잇는 필드면 지금 켜져 있는 값을 모두 정상으로 적어 둔다 — 결제 기록을 남기기 전에 산 플레이어가 걸리지 않게.
+create or replace function public.ts_admin_purchase_check_set(p_product_id text, p_target text, p_kind text, p_days int default null, p_by text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_product text := btrim(coalesce(p_product_id, ''));
+  v_target  text := btrim(coalesce(p_target, ''));
+  v_column  text := substring(v_target from '^([^\[.]+)');
+begin
+  if v_product = '' then raise exception 'purchase_check_product_required'; end if;
+  if p_kind is null or p_kind not in ('period', 'permanent') then raise exception 'purchase_check_kind_invalid'; end if;
+  if p_kind = 'period' and (p_days is null or p_days not between 1 and 36500) then raise exception 'purchase_check_days_invalid'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'user_data' and column_name in (v_target, v_column)
+                   and column_name not in ('id', 'account_id', 'user_id', 'server_id', 'updated_at')) then
+    raise exception 'purchase_check_field_not_found: %', v_target;
+  end if;
+  if exists (select 1 from public.purchase_checks where target = v_target and kind <> p_kind and product_id <> v_product) then
+    raise exception 'purchase_check_kind_mixed: %', v_target;
+  end if;
+
+  if not exists (select 1 from public.purchase_checks where target = v_target and kind = p_kind) then
+    delete from public.purchase_check_bases where target = v_target;
+    insert into public.purchase_check_bases (target, account_id, until)
+    select v_target, x.account_id, x.until
+    from (select u.account_id, public.ts_cheat_time(public.ts_user_data_pick(to_jsonb(u), v_target)) as until,
+                 public.ts_cheat_is_on(public.ts_user_data_pick(to_jsonb(u), v_target)) as is_on
+            from public.user_data u) x
+    where case when p_kind = 'period' then x.until > now() else x.is_on end;
+  end if;
+
+  insert into public.purchase_checks (product_id, target, kind, days, updated_by)
+  values (v_product, v_target, p_kind, case when p_kind = 'period' then p_days end, p_by)
+  on conflict (product_id) do update
+    set target = excluded.target, kind = excluded.kind, days = excluded.days, updated_at = now(), updated_by = excluded.updated_by;
+  return public.ts_admin_purchase_checks_list();
+end;
+$$;
+
+create or replace function public.ts_admin_purchase_check_delete(p_product_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_target text;
+begin
+  delete from public.purchase_checks where product_id = p_product_id returning target into v_target;
+  if v_target is null then raise exception 'purchase_check_not_found'; end if;
+  if not exists (select 1 from public.purchase_checks where target = v_target) then
+    delete from public.purchase_check_bases where target = v_target;
+  end if;
+  return public.ts_admin_purchase_checks_list();
+end;
+$$;
+
+comment on table public.cheat_signals        is '조작 의심 기록(계정·종류·대상마다 한 줄). 운영 콘솔 「조작 의심」. 저장·로그인을 막지 않는다.';
+comment on table public.cheat_daily          is '계정마다 하루의 시작 값과 늘어난 양. 하루 첫 저장에서 만든다(ts_cheat_track).';
+comment on table public.cheat_field_stats    is '필드마다 다른 플레이어 값에서 저절로 정한 의심 기준. 하루 한 번 다시 낸다(ts_cheat_stats_refresh).';
+comment on table public.purchase_checks      is '결제 기록과 대조할 기간형·영구 상품. 운영 콘솔에서 정한다.';
+comment on table public.purchase_check_bases is '구매 대조에서 정상으로 치는 시작 값(대조를 켠 때의 값, 운영자·우편이 준 값).';
+comment on table public.app_checks           is '정품 앱 확인 결과(계정마다 마지막 것). 엣지 함수 app-verify 가 쓴다.';
+
+revoke all on function public.ts_cheat_numbers(jsonb)                                   from public, anon, authenticated;
+revoke all on function public.ts_cheat_base(jsonb)                                      from public, anon, authenticated;
+revoke all on function public.ts_cheat_gains(jsonb, jsonb)                              from public, anon, authenticated;
+revoke all on function public.ts_user_data_pick(jsonb, text)                            from public, anon, authenticated;
+revoke all on function public.ts_cheat_time(jsonb)                                      from public, anon, authenticated;
+revoke all on function public.ts_cheat_is_on(jsonb)                                     from public, anon, authenticated;
+revoke all on function public.ts_cheat_signal(uuid, text, text, jsonb, boolean)         from public, anon, authenticated;
+revoke all on function public.ts_cheat_track()                                          from public, anon, authenticated;
+revoke all on function public.ts_cheat_stats_refresh()                                  from public, anon, authenticated;
+revoke all on function public.ts_purchase_check_account(uuid, jsonb)                    from public, anon, authenticated;
+revoke all on function public.ts_cheat_scan()                                           from public, anon, authenticated;
+revoke all on function public.ts_cheat_check_gains(uuid, jsonb, date)                   from public, anon, authenticated;
+revoke all on function public.ts_cheat_report(text[])                                   from public, anon, authenticated;
+revoke all on function public.ts_app_check_start(uuid)                                  from public, anon, authenticated;
+revoke all on function public.ts_app_check_take(uuid)                                   from public, anon, authenticated;
+revoke all on function public.ts_app_check_save(uuid, text, text, jsonb, text)          from public, anon, authenticated;
+revoke all on function public.ts_admin_cheat_list(text, text, text, int, int)           from public, anon, authenticated;
+revoke all on function public.ts_admin_cheat_player(uuid)                               from public, anon, authenticated;
+revoke all on function public.ts_admin_cheat_set_status(uuid, bigint[], text, text)     from public, anon, authenticated;
+revoke all on function public.ts_admin_cheat_summary()                                  from public, anon, authenticated;
+revoke all on function public.ts_admin_cheat_settings_update(boolean, boolean, text[], text) from public, anon, authenticated;
+revoke all on function public.ts_admin_purchase_checks_list()                           from public, anon, authenticated;
+revoke all on function public.ts_admin_purchase_check_set(text, text, text, int, text)  from public, anon, authenticated;
+revoke all on function public.ts_admin_purchase_check_delete(text)                      from public, anon, authenticated;
+grant execute on function public.ts_cheat_report(text[])                                to authenticated;
+grant execute on function public.ts_app_check_start(uuid)                               to service_role;
+grant execute on function public.ts_app_check_take(uuid)                                to service_role;
+grant execute on function public.ts_app_check_save(uuid, text, text, jsonb, text)       to service_role;
+grant execute on function public.ts_admin_cheat_list(text, text, text, int, int)        to service_role;
+grant execute on function public.ts_admin_cheat_player(uuid)                            to service_role;
+grant execute on function public.ts_admin_cheat_set_status(uuid, bigint[], text, text)  to service_role;
+grant execute on function public.ts_admin_cheat_summary()                               to service_role;
+grant execute on function public.ts_admin_cheat_settings_update(boolean, boolean, text[], text) to service_role;
+grant execute on function public.ts_admin_purchase_checks_list()                        to service_role;
+grant execute on function public.ts_admin_purchase_check_set(text, text, text, int, text) to service_role;
+grant execute on function public.ts_admin_purchase_check_delete(text)                   to service_role;
+
+do $$
+begin
+  perform cron.unschedule(jobname) from cron.job where jobname in ('cheat-scan', 'cheat-stats');
+end $$;
+select cron.schedule('cheat-stats', '40 18 * * *', 'select public.ts_cheat_stats_refresh()');
+select cron.schedule('cheat-scan',  '*/15 * * * *', 'select public.ts_cheat_scan()');
 
 
 -- #############################################################################
@@ -20201,6 +21097,7 @@ grant execute on function public.ts_ensure_my_profile(text, text)          to au
 grant execute on function public.ts_ensure_my_row(text, text)              to authenticated;
 grant execute on function public.ts_user_data_reset_pending()               to authenticated;
 grant execute on function public.ts_user_data_copy_from(text)              to authenticated;
+grant execute on function public.ts_cheat_report(text[])                   to authenticated;
 grant execute on function public.ts_my_server_id()                         to authenticated;
 grant execute on function public.ts_my_withdrawal_status()                 to authenticated;
 grant execute on function public.ts_after_sign_in(text, text)              to authenticated;

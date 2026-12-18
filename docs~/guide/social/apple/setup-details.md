@@ -9,14 +9,14 @@ Supabase는 Android 웹 OAuth의 client_id로 로그인 설정 **Client IDs 목�
 - 번들 ID가 첫 값이면 Apple이 `invalid_request: Invalid client id or web redirect url`로 거부합니다. 번들 ID에는 웹 redirect 설정이 없기 때문입니다.
 - iOS 네이티브는 토큰의 `aud`, 즉 번들 ID가 **목록에 포함**되어 있으면 검증을 통과하므로, 번들 ID는 뒤에 둬도 됩니다.
 
-## Return URLs와 돌아올 주소 {#redirects}
+## Return URLs와 앱 복귀 주소 {#redirects}
 
 이름이 비슷한 리다이렉트가 두 군데라 헷갈리기 쉽습니다. 서로 다른 값입니다.
 
 | 설정 위치 | 값 | 흐름 |
 |----------|-----|------|
 | Apple Services ID **Return URLs** | `https://<프로젝트-ref>.supabase.co/auth/v1/callback` | Apple에서 Supabase로 |
-| 운영 콘솔이 넣는 돌아올 주소 | `{패키지이름}://login-callback` | Supabase에서 앱으로 |
+| 운영 콘솔이 넣는 앱 복귀 주소 | `{패키지이름}://login-callback` | Supabase에서 앱으로 |
 
 ## aud와 Client IDs {#aud}
 

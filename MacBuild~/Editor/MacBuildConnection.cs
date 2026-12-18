@@ -32,10 +32,23 @@ namespace TrueBase.Editor.MacBuild
             }
 
             var text = output.ToString();
-            if (code == 0 && text.Contains("script-ok"))
-                return (true, "연결됨");
-            if (code == 0 && text.Contains("script-missing"))
-                return (false, $"접속은 되지만 맥에 빌드 명령이 없습니다: {MacBuildSettings.RemoteCommand}");
+            if (code == 0 && (text.Contains("script-ok") || text.Contains("script-missing")))
+            {
+                // 접속되면 맥 빌드 명령을 이 패키지 판으로 맞춘다 — 새 맥도 여기서 명령이 깔린다.
+                var (state, message) = await MacBuildScripts.EnsureAsync();
+                if (message != null)
+                {
+                    if (state == MacScriptsState.Failed)
+                        UnityEngine.Debug.LogWarning("[맥에서 빌드] " + message);
+                    else
+                        UnityEngine.Debug.Log("[맥에서 빌드] " + message);
+                }
+                if (text.Contains("script-ok") || state == MacScriptsState.Installed)
+                    return (true, "연결됨");
+                return (false, state == MacScriptsState.Failed
+                    ? message
+                    : $"접속은 되지만 맥에 빌드 명령이 없습니다: {MacBuildSettings.RemoteCommand}");
+            }
             if (text.Contains("Permission denied"))
                 return (false, "이 PC 가 맥에 등록되지 않았습니다. 「이 PC 등록」을 누르세요.");
             return (false, "맥에 접속하지 못했습니다. 맥이 켜져 있는지, 원격 로그인이 켜져 있는지, 운영 콘솔의 맥 주소가 맞는지 확인하세요.\n" + text.Trim());

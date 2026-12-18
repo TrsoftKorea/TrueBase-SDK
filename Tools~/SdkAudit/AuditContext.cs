@@ -129,6 +129,7 @@ namespace SdkAudit
             EdgeFunctionRules.Run(ctx);
             SqlCoverageRules.Run(ctx);
             ClientContractRules.Run(ctx);
+            MacScriptRules.Run(ctx);
         }
     }
 }

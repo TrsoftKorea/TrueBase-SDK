@@ -12,3 +12,5 @@ public sealed class MyItem
 ```
 
 `MyItem`의 private 필드까지 저장하려면 `[JsonObject(MemberSerialization.Fields)]`를 붙입니다.
+
+숫자를 메모리 조작에서 지키려면 `int` 대신 `SafeInt`를 씁니다. [데이터 변조 방지](/guide/user-data/protect#custom-class)를 참고하세요.

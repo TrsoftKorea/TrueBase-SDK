@@ -312,7 +312,7 @@ namespace TrueBase.Core.Data
         // TryAddNumber 가 더할 수 있는 숫자 타입만.
         private static string NumberKind(Type type)
         {
-            var t = Nullable.GetUnderlyingType(type) ?? type;
+            var t = SafeValueConverter.PlainTypeOf(Nullable.GetUnderlyingType(type) ?? type);
             if (t == typeof(int)) return "int";
             if (t == typeof(long)) return "long";
             if (t == typeof(short)) return "short";
@@ -354,6 +354,13 @@ namespace TrueBase.Core.Data
         private static bool TryAddNumber(Type type, object current, long amount, out object next)
         {
             var t = Nullable.GetUnderlyingType(type) ?? type;
+            var plain = SafeValueConverter.PlainTypeOf(t);
+            if (plain != t)
+            {
+                if (!TryAddNumber(plain, (current as ISafeValue)?.Boxed, amount, out next)) return false;
+                next = SafeValueConverter.FromPlain(t, next);
+                return true;
+            }
             if (t == typeof(int)) next = (int)((current is int i ? i : 0) + amount);
             else if (t == typeof(long)) next = (current is long l ? l : 0L) + amount;
             else if (t == typeof(short)) next = (short)((current is short s ? s : (short)0) + amount);
@@ -398,6 +405,12 @@ namespace TrueBase.Core.Data
 
             var t = Nullable.GetUnderlyingType(target) ?? target;
             if (t.IsInstanceOfType(raw)) return raw;
+
+            if (SafeValueConverter.IsSafe(t))
+            {
+                try { return SafeValueConverter.FromPlain(t, raw); }
+                catch { return Activator.CreateInstance(target); }
+            }
 
             if (t.IsEnum)
                 return raw is string s ? Enum.Parse(t, s, true) : Enum.ToObject(t, raw);
@@ -629,6 +642,7 @@ namespace TrueBase.Core.Data
         internal static bool IsPlainCompareType(Type t)
         {
             if (t == typeof(string) || t.IsEnum) return true;
+            t = SafeValueConverter.PlainTypeOf(t);
             if (!t.IsPrimitive) return false;
             return t != typeof(float) && t != typeof(double) && t != typeof(IntPtr) && t != typeof(UIntPtr);
         }
@@ -686,6 +700,44 @@ namespace TrueBase.Core.Data
                 return true;
             }
 
+            return false;
+        }
+
+        /// <summary>
+        /// 메모리에서 바뀐 보호 값(<c>SafeInt</c> 등)이 든 데이터 필드 이름을 찾습니다. 리스트·딕셔너리 안과 그 원소 클래스의 필드까지 봅니다.
+        /// 값을 하나하나 꺼내 보는 느린 길이라, 어긋난 값을 읽은 적이 있을 때만 부릅니다.
+        /// </summary>
+        internal static List<string> FindBrokenColumns<T>(T row) where T : class
+        {
+            var broken = new List<string>();
+            if (row == null) return broken;
+            foreach (var m in GetMappedMembers(typeof(T)))
+                if (HasBrokenValue(GetValue(m, row), 0)) broken.Add(ResolveColumnName(m));
+            return broken;
+        }
+
+        private static bool HasBrokenValue(object value, int depth)
+        {
+            if (value == null || value is string || depth > 3) return false;
+            if (value is ISafeValue safe) return !safe.IsIntact;
+
+            if (value is IDictionary dict)
+            {
+                foreach (DictionaryEntry e in dict)
+                    if (HasBrokenValue(e.Value, depth + 1)) return true;
+                return false;
+            }
+            if (value is IEnumerable items)
+            {
+                foreach (var item in items)
+                    if (HasBrokenValue(item, depth + 1)) return true;
+                return false;
+            }
+
+            var type = value.GetType();
+            if (type.IsPrimitive || type.IsEnum || type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true) return false;
+            foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                if (HasBrokenValue(f.GetValue(value), depth + 1)) return true;
             return false;
         }
 

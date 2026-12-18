@@ -58,11 +58,13 @@ PlayerSave.Coins += 100;
 
 | 콘솔에서 고른 것 | 만들어지는 타입 |
 |------------------|---------------|
-| 리스트, 값 `int` | `AutoList<int>` |
-| 이중 리스트, 값 `bool` | `AutoList2D<bool>` |
-| 딕셔너리, 키 `string`, 값 `int` | `AutoDict<string, int>` |
+| 리스트, 값 `int` | `AutoList<SafeInt>` |
+| 이중 리스트, 값 `bool` | `AutoList2D<SafeBool>` |
+| 딕셔너리, 키 `string`, 값 `int` | `AutoDict<string, SafeInt>` |
 
 `AutoList`와 `AutoDict`는 `List`·`Dictionary`와 똑같이 쓰면서 크기가 저절로 늘어나는 타입입니다. [자동 확장 컬렉션](/guide/data-types/auto-collections)을 참고하세요.
+
+`SafeInt`는 메모리 조작을 막는 `int`이고 `int`처럼 쓰면 됩니다. 창의 **값 보호**를 끄면 `AutoList<int>`로 만들어집니다. [데이터 변조 방지](/guide/user-data/protect)를 참고하세요.
 
 담을 값이 게임의 열거형이나 클래스면 콘솔에서는 종류만 고르고, 이름은 [CSV의 타입 열](/guide/user-data/class-gen-csv#custom-type)에 적습니다.
 
@@ -79,12 +81,12 @@ public sealed partial class PlayerSave : StaticUserSave<PlayerSave.Row>
 {
     public sealed class Row
     {
-        [DataColumn("level")]                      internal int           level     = 1;
-        [DataColumn("inventory")] [AutoDefault(0)] internal AutoList<int> inventory = new AutoList<int>();
+        [DataColumn("level")]                      internal SafeInt           level     = 1;
+        [DataColumn("inventory")] [AutoDefault(0)] internal AutoList<SafeInt> inventory = new AutoList<SafeInt>();
     }
 
-    public static int           Level     { get; set; }   // 실제 파일에는 값이 바뀌면 저장을 예약하는 코드가 들어 있습니다
-    public static AutoList<int> Inventory { get; set; }
+    public static int               Level     { get; set; }   // 실제 파일에는 값이 바뀌면 저장을 예약하는 코드가 들어 있습니다
+    public static AutoList<SafeInt> Inventory { get; set; }
 }
 ```
 

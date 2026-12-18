@@ -437,13 +437,37 @@ namespace TrueBase.Editor
             foreach (Match m in pattern.Matches(source))
             {
                 var key      = m.Groups[1].Success && m.Groups[1].Value.Length > 0 ? m.Groups[1].Value : m.Groups[3].Value;
-                var typeName = m.Groups[2].Value.Trim();
+                var typeName = FromSafeType(m.Groups[2].Value.Trim());
                 if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(typeName))
                     result[key] = typeName;
             }
 
             return result;
         }
+
+        // 메모리 조작을 막는 타입(TrueBase.Core.Data.SafeInt 등). 생성 코드에 쓸 때만 바꾸고, 창·CSV·콘솔은 보통 타입 이름만 쓴다.
+        private static readonly Dictionary<string, string> s_safeTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "int", "SafeInt" }, { "long", "SafeLong" }, { "float", "SafeFloat" }, { "double", "SafeDouble" }, { "bool", "SafeBool" },
+        };
+
+        /// <summary>
+        /// 숫자·참거짓과 그것을 담은 Auto 컬렉션을 보호 타입으로 바꿉니다(<c>int</c> → <c>SafeInt</c>, <c>AutoDict&lt;string, int&gt;</c> → <c>AutoDict&lt;string, SafeInt&gt;</c>).
+        /// 딕셔너리의 키는 그대로 둡니다. 글자·날짜·클래스 원소도 그대로입니다.
+        /// </summary>
+        internal static string ToSafeType(string clrType)
+        {
+            if (string.IsNullOrWhiteSpace(clrType)) return clrType;
+            var t = clrType.Trim();
+            if (s_safeTypes.TryGetValue(t, out var safe)) return safe;
+            if (!IsAutoDefaultableType(t, out var elem) || !s_safeTypes.TryGetValue(elem, out safe)) return clrType;
+            return t.Substring(0, t.LastIndexOf(elem, StringComparison.Ordinal)) + safe + ">";
+        }
+
+        /// <summary><see cref="ToSafeType"/>의 반대. 이미 생성한 파일을 다시 읽을 때 씁니다.</summary>
+        internal static string FromSafeType(string clrType)
+            => string.IsNullOrEmpty(clrType) ? clrType
+                : Regex.Replace(clrType, @"\bSafe(Int|Long|Float|Double|Bool)\b", m => m.Groups[1].Value.ToLowerInvariant());
 
         /// <summary>
         /// 생성된 유저 세이브 .cs 에서 <c>[DataColumn("col")] [JsonProperty?] public/internal TYPE field …;</c> 를 읽어

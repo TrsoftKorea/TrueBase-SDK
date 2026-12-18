@@ -26,7 +26,7 @@ Apple은 계정을 삭제할 때 Sign in with Apple 연결도 끊도록 요구�
 
 연결을 끊으려면 로그인할 때 받은 **일회용 인증 코드**가 서버에 전달돼 있어야 합니다.
 
-| 로그인 방식 | 해야 할 일 |
+| 로그인 방식 | 준비 사항 |
 |------|------|
 | [신규 로그인](/guide/social/apple/signin)·[게스트 연동](/guide/social/apple/link)·[추가 연동](/guide/social/apple/add) | 없음. SDK가 자동으로 전달합니다 |
 | 커스텀 ID 토큰 메서드 | Apple 로그인 플러그인이 주는 인증 코드를 `authorizationCode`로 함께 넘깁니다 |

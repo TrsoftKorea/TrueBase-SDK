@@ -60,7 +60,7 @@ public async void OnClickClaim(string mailId)
 
   결과가 `SupabaseReason.MailItemHandlerFailed`로 실패합니다. 우편은 이미 받은 것으로 처리되고, 그 뒤 순서의 보상은 지급 함수에 넘어가지 않습니다.
 
-- **지급할 방법이 없는 보상**
+- **지급 방법이 없는 보상**
 
   등록한 함수도, 서버가 더할 곳도 없으면 `SupabaseReason.MailItemHandlerMissing`으로 실패합니다. 우편은 받지 않은 채 남습니다.
 

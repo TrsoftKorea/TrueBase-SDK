@@ -35,7 +35,7 @@ const block = extractBlock(indexTs);
 
 // 엣지 함수는 따로 배포돼 코드를 나눠 쓸 수 없어, 같은 구간을 복사해 둔 함수가 있다.
 // 여기서 시험하는 것은 위 파일 하나뿐이므로 복사본이 글자 그대로 같은지 먼저 본다.
-const copies = ["purchase-notify-apple"].map((name) =>
+const copies = ["purchase-notify-apple", "app-verify"].map((name) =>
   path.join(here, "..", "..", "Samples~", "DatabaseSetup", "EdgeFunctions", name, "index.ts"));
 let copyMismatch = 0;
 for (const file of copies) {

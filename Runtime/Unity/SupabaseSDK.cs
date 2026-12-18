@@ -2806,6 +2806,15 @@ namespace TrueBase.Unity
             }
         }
 
+        /// <summary>메모리에서 바뀐 데이터 필드를 서버에 알립니다(<c>ts_cheat_report</c>). 게임 동작에는 영향이 없습니다.</summary>
+        internal static async Task<SupabaseResult> TryReportTamperedFieldsAsync(List<string> fields)
+        {
+            var token = _currentSession?.AccessToken;
+            if (_bootstrap == null || string.IsNullOrWhiteSpace(token))
+                return SupabaseResult.Fail(SupabaseErrorCode.NotSignedIn);
+            return await _bootstrap.TamperReportService.ReportAsync(token, fields);
+        }
+
         /// <summary>채팅(발송·구독 RPC). 채널 관리와 메시지 숨김·차단은 운영 전용입니다.</summary>
         internal static ChatFacade Chat
         {
@@ -4652,6 +4661,9 @@ namespace TrueBase.Unity
                 _ = TryUpsertAnonymousRecoveryTokenAsync(session);
 
             SupabaseDuplicateSessionCoordinator.ScheduleSyncAfterSessionChange(entered);
+
+            if (entered)
+                _ = Security.AppIntegrityCheck.RunAsync(Functions, session.User.Id, () => CurrentAccountId);
         }
 
         /// <summary>

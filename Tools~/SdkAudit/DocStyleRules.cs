@@ -23,6 +23,22 @@ namespace SdkAudit
         private static readonly Regex LabelColon = new Regex(@"^\*\*[^*]+:\*\*");
         private static readonly Regex Sentence = new Regex(@"(니다|세요)\.");
         private static readonly Regex ServerTask = new Regex(@"install\.sql|verify\.sql|SQL Editor|SQL 편집기|Edge Function 배포|functions deploy", RegexOptions.IgnoreCase);
+        // 제목을 「믿을 앱 서명」처럼 「~할 + 이름」으로 짓지 않는다. 일반적인 제목 꼴이 아니다(2026-12-18 사용자 지적).
+        // 받침 ㄹ 로 끝나는 말이 모두 동사는 아니라(연결·환불·서울·키를) 동사 꼴로 확실한 끝만 본다. 「~할 때」·「~할 수」는 뺀다.
+        private static readonly Regex VerbModifier = new Regex(@"^(?:[가-힣]*(?:할|될|볼|낼|쓸|올|갈|킬|꿀|칠|릴)|[가-힣]*(?:믿|넣|받|찾|읽|닫|잃|놓|얻|붙|잡)을|고를|부를|만들|지울|바꿀|보낼)$");
+        private static readonly HashSet<string> AfterVerbOk = new HashSet<string> { "때", "수", "뿐", "만큼", "듯", "지", "줄" };
+        // 「~할」로 끝나도 낱말 자체가 명사인 것.
+        private static readonly HashSet<string> NounEndingVerb = new HashSet<string> { "역할", "분할", "관할", "일할", "도올" };
+        private static readonly Regex BoldName = new Regex(@"\*\*([^*]+)\*\*");
+        internal static string VerbTitle(string title)
+        {
+            var words = Regex.Replace(title, @"\{#[^}]*\}|`[^`]*`|[^가-힣A-Za-z\s]", " ").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i < words.Length - 1; i++)
+                if (VerbModifier.IsMatch(words[i]) && !NounEndingVerb.Contains(words[i]) && !AfterVerbOk.Any(o => words[i + 1].StartsWith(o, StringComparison.Ordinal) && words[i + 1].Length <= o.Length + 2))
+                    return words[i] + " " + words[i + 1];
+            return null;
+        }
+
         private static readonly Regex NoReturnSection = new Regex(@"^(event |void |(Task<)?SupabaseResult>? |Task )");
 
         // 쓰지 않는 말 → 대신 쓸 말. 정규식이 예외(기능 이름 「유저 데이터」, 고객센터의 「유저 ID」, 「이메일」)를 비켜 간다.
@@ -385,6 +401,22 @@ namespace SdkAudit
                     h1Line = i;
                 if (firstLabel < 0 && FunctionLabel.IsMatch(line))
                     firstLabel = i;
+
+                // 이름(제목·표 머리·굵게 쓴 이름)을 「~할 + 명사」로 짓지 않는다(2026-12-18 사용자 "제목 뿐 아니라 모든 이름에도").
+                var names = new List<string>();
+                var heading = Regex.Match(line, @"^#{1,6}\s+(.*)$");
+                if (heading.Success)
+                    names.Add(Regex.Replace(heading.Groups[1].Value, @"\s*\{#[^}]*\}\s*$", "").Trim());
+                if (table == null && line.TrimStart().StartsWith("|", StringComparison.Ordinal))
+                    names.AddRange(line.Trim().Trim('|').Split('|').Select(c => c.Trim()));
+                foreach (Match b in BoldName.Matches(InlineCode.Replace(line, "")))
+                    names.Add(b.Groups[1].Value);
+                foreach (var name in names.Distinct())
+                {
+                    var verb = VerbTitle(name);
+                    if (verb != null)
+                        ctx.Report.Error($"[R22 제목동사] {at} 이름을 '{verb}' 처럼 「~할 + 명사」로 짓지 않습니다. 명사로 줄입니다(「허용 앱 서명」·「설치 준비」). `{name}`");
+                }
 
                 if (LabelColon.IsMatch(line))
                     ctx.Report.Error($"[R22 라벨쌍점] {at} 굵은 라벨 뒤에 쌍점을 붙이지 않습니다 — `{line.Trim()}`");

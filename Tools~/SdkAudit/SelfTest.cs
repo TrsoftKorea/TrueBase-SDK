@@ -41,7 +41,7 @@ namespace SdkAudit
             "[R23 옛빌드호환]", "[R23 기준누락]", "[R23 이유없음]", "[R23 뽑기고장]",
             "[R22 제목]", "[R22 예제순서]", "[R22 예제없음]", "[R22 에러표]", "[R22 프로퍼티표]", "[R22 반환]",
             "[R22 표줄표]", "[R22 링크]", "[R22 용어]", "[R22 라벨쌍점]", "[R22 설명길이]", "[R22 긴문단]", "[R22 실사용없음]", "[R22 실사용순서]",
-            "[R22 상자위치]", "[R22 반환없음]", "[R22 개요메서드]", "[R22 내역제목]", "[R22 반환빠짐]", "[R22 부호이음]",
+            "[R22 상자위치]", "[R22 반환없음]", "[R22 개요메서드]", "[R22 내역제목]", "[R22 반환빠짐]", "[R22 부호이음]", "[R22 제목동사]",
         };
 
         /// <summary>변경 게이트의 줄 파싱. 여기가 틀리면 훅이 조용히 아무것도 검사하지 않는다.</summary>
@@ -63,6 +63,20 @@ namespace SdkAudit
                 .Where(c => ChangeGate.IsWatchedStatusLine(c.Line) != c.Expected)
                 .Select(c => $"  오류: 변경 게이트가 \"{c.Line}\" 를 {(c.Expected ? "검사 대상으로 보지 못했습니다" : "검사 대상으로 잘못 봤습니다")}.")
                 .ToList();
+            // R24 — 판 파일이 명령 해시·마지막 커밋 판과 어긋나는 경우마다 잡고, 맞는 경우는 잡지 않는다.
+            foreach (var (version, head, bad, label) in new (string, string, bool, string)[]
+            {
+                ("3\nsha:new", null, false, "처음 만드는 판"),
+                ("3\nsha:old", null, true, "해시가 옛것"),
+                ("4\nsha:new", "3\nsha:old", false, "명령 바뀜·판 +1"),
+                ("3\nsha:new", "3\nsha:old", true, "명령 바뀜·해시만 고침"),
+                ("5\nsha:new", "3\nsha:old", true, "두 단계 올림"),
+                ("3\nsha:new", "3\nsha:new", false, "그대로"),
+                ("4\nsha:new", "3\nsha:new", true, "명령 그대로·판만 올림"),
+                ("x\nsha:new", null, true, "판 번호 아님"),
+            })
+                if ((MacScriptRules.Check(version, "sha:new", head) != null) != bad)
+                    gateFailures.Add($"  오류: [R24 맥 명령 판] 「{label}」을 {(bad ? "잡지 못했습니다" : "잘못 잡았습니다")}.");
 
             var dir = Path.Combine(Path.GetTempPath(), "sdkaudit-selftest-" + Guid.NewGuid().ToString("N"));
             try
@@ -265,7 +279,7 @@ class Example { void M() { Supabase.NoSuchMemberAsync(); } }");
             Write(root, "docs~/guide/style/no-return.md", "# 반환 없음\n\n```csharp\nTask<SupabaseResult<int>> Supabase.RealApiAsync()\n```\n\n설명입니다.\n\n"
                 + "```csharp\nvar r = await Supabase.RealApiAsync();\n```\n\n**에러 코드**\n\n| Reason | 설명 |\n|--------|------|\n| `SupabaseReason.RealReason` | 없습니다 |\n\n"
                 + "**실사용 예시**\n\n```csharp\nawait Supabase.RealApiAsync();\n```\n");
-            Write(root, "docs~/guide/overview/index.md", "# 개요\n\n소개입니다.\n\n## 메서드\n\n| 메서드 | 설명 |\n|---|---|\n| [`A`](/guide/overview/a) | 가 |\n\n## 뒤에 붙은 절\n\n글.\n");
+            Write(root, "docs~/guide/overview/index.md", "# 개요\n\n소개입니다.\n\n## 믿을 앱 서명\n\n## 계정을 바꿀 때\n\n## 2. 연결 끊기\n\n## 키를 넣는 곳\n\n## 메서드\n\n| 메서드 | 설명 |\n|---|---|\n| [`A`](/guide/overview/a) | 가 |\n\n## 뒤에 붙은 절\n\n글.\n");
             Write(root, "docs~/guide/overview/a.md", "# 가\n");
             Write(root, "docs~/guide/updates.md", "# 업데이트 내역\n\n## 0.1.0 {#v0-1-0}\n\n- **제목 있음**\n\n  설명입니다.\n- 제목 없는 항목입니다.\n- **부호로 이음** — 설명입니다.\n");
             // 반환 표에 코드의 공개 값(B)이 빠짐

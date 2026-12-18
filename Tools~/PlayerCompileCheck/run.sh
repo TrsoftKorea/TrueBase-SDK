@@ -32,7 +32,14 @@ rm -rf "$OUT"; mkdir -p "$OUT/and" "$OUT/ios" "$OUT/sample"
 cd "$SDK_HOST" || fail "SDK Host 로 이동 실패"   # rsp 안의 Library/... 상대 경로 기준
 
 ERRORS=0
-strip() { grep -v "^-define:UNITY_EDITOR\|^/additionalfile:\|^-out:\|^-refout:\|TrueBase.Core.ref.dll\|TrueBase.Unity.ref.dll" "$1"; }
+# 소스 목록은 SDK Host 인자가 아니라 폴더에서 읽는다 — 인자에는 SDK Host 가 마지막으로 컴파일한 때의 파일만 있어, 그 뒤 새로 만든
+# 파일이 빠진 채 「통과」가 나온다. 안쪽에 다른 asmdef 가 있는 폴더는 그 어셈블리 몫이라 뺀다.
+sources() {
+  local skip=(); local a
+  while IFS= read -r a; do [ "$(dirname "$a")" = "$REPO/$1" ] || skip+=(-not -path "$(dirname "$a")/*"); done < <(find "$REPO/$1" -name '*.asmdef')
+  find "$REPO/$1" -name '*.cs' "${skip[@]}" | sed 's/.*/"&"/'
+}
+strip() { grep -v "^-define:UNITY_EDITOR\|^/additionalfile:\|^-out:\|^-refout:\|TrueBase.Core.ref.dll\|TrueBase.Unity.ref.dll\|\.cs\"\?\r\?$" "$1"; }
 to_ios() { grep -v "^-define:.*ANDROID"; echo "-define:UNITY_IOS"; echo "-define:PLATFORM_IOS"; }
 run() {
   "$DOTNET" exec "$CSC" "@$1" > "$1.out" 2>&1
@@ -49,17 +56,17 @@ expect() {
   ERRORS=$((ERRORS + 1))
 }
 
-{ strip "$DAG/TrueBase.Core.rsp"; echo "-out:\"$OUT/TrueBase.Core.dll\""; echo "-refout:\"$OUT/TrueBase.Core.ref.dll\""; } > "$OUT/core.rsp"
+{ strip "$DAG/TrueBase.Core.rsp"; sources Runtime/Core; echo "-out:\"$OUT/TrueBase.Core.dll\""; echo "-refout:\"$OUT/TrueBase.Core.ref.dll\""; } > "$OUT/core.rsp"
 run "$OUT/core.rsp" "Core"
 
 for p in and ios; do
   label=$([ $p = and ] && echo Android || echo iOS)
-  { if [ $p = ios ]; then strip "$DAG/TrueBase.Unity.rsp" | to_ios; else strip "$DAG/TrueBase.Unity.rsp"; fi
+  { if [ $p = ios ]; then strip "$DAG/TrueBase.Unity.rsp" | to_ios; else strip "$DAG/TrueBase.Unity.rsp"; fi; sources Runtime/Unity
     echo "-out:\"$OUT/$p/TrueBase.Unity.dll\""; echo "-refout:\"$OUT/$p/TrueBase.Unity.ref.dll\""; echo "-r:\"$OUT/TrueBase.Core.ref.dll\""; } > "$OUT/unity-$p.rsp"
   run "$OUT/unity-$p.rsp" "Unity $label"
 
   if [ -f "$DAG/TrueBase.Unity.IAP.rsp" ]; then
-    { if [ $p = ios ]; then strip "$DAG/TrueBase.Unity.IAP.rsp" | to_ios; else strip "$DAG/TrueBase.Unity.IAP.rsp"; fi
+    { if [ $p = ios ]; then strip "$DAG/TrueBase.Unity.IAP.rsp" | to_ios; else strip "$DAG/TrueBase.Unity.IAP.rsp"; fi; sources Runtime/Unity/IAP
       echo "-out:\"$OUT/$p/TrueBase.Unity.IAP.dll\""; echo "-r:\"$OUT/TrueBase.Core.ref.dll\""; echo "-r:\"$OUT/$p/TrueBase.Unity.ref.dll\""; } > "$OUT/iap-$p.rsp"
     run "$OUT/iap-$p.rsp" "IAP $label"
   else
@@ -77,7 +84,7 @@ expect "$OUT/and/TrueBase.Unity.dll" "StartIos" no
 if [ -f "$NANOO_DLL" ]; then
   for v in and editor; do
     label=$([ $v = and ] && echo Android || echo 에디터)
-    { strip "$DAG/TrueBase.Unity.rsp" | grep -v '\.cs"$'
+    { strip "$DAG/TrueBase.Unity.rsp"
       [ $v = editor ] && echo "-define:UNITY_EDITOR"
       echo "-define:TRUEBASE_PLAYNANOO"
       echo "-out:\"$OUT/sample/PlayNanoo-$v.dll\""; echo "-r:\"$OUT/TrueBase.Core.dll\""

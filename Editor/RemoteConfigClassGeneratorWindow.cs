@@ -128,6 +128,7 @@ namespace TrueBase.Editor
                 EditorGUILayout.Space(4);
                 EditorGUI.BeginChangeCheck();
                 _rcClassName = EditorGUILayout.TextField("클래스명", _rcClassName);
+                EditorHint.Draw(GeneratorEditorCommon.ClassNameHint);
                 if (EditorGUI.EndChangeCheck())
                     ProjectPrefs.SetString(PrefsKeyRcClassName, _rcClassName);
 

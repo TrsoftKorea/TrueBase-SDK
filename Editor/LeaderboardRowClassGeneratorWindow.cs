@@ -126,6 +126,7 @@ namespace TrueBase.Editor
 
                 EditorGUILayout.Space(4);
                 _className = EditorGUILayout.TextField("클래스명", _className);
+                EditorHint.Draw(GeneratorEditorCommon.ClassNameHint);
 
                 EditorGUILayout.Space(4);
                 using (new EditorGUILayout.HorizontalScope())

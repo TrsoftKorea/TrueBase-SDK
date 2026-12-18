@@ -228,6 +228,7 @@ namespace TrueBase.Unity
             {
                 _lastDeepCheckTime = now;
                 _lastDeepResult = DataSchema.HasChanges(_lastSynced, Current);
+                Security.TamperReporter.Check(() => DataSchema.FindBrokenColumns(Current));
             }
             return _lastDeepResult;
         }
@@ -238,6 +239,7 @@ namespace TrueBase.Unity
             // 컬렉션 제자리 수정이 throttle 캐시 때문에 누락되지 않도록 합니다.
             _lastDeepCheckTime = float.MinValue;
             if (!HasDirty()) return SupabaseResult.Ok;
+            Security.TamperReporter.Check(() => DataSchema.FindBrokenColumns(Current));
 
             // await 이전에 현재 값을 스냅샷하고 dirty를 먼저 해제합니다.
             // 이렇게 하면 네트워크 대기 중 게임 코드가 새 값을 쓰고 MarkDirty()를 호출해도

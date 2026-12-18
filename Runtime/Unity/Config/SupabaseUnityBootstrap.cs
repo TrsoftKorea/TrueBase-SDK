@@ -30,6 +30,7 @@ namespace TrueBase.Unity.Config
         public SupabaseLeaderboardService LeaderboardService { get; private set; }
         public SupabaseMatchResultService MatchResultService { get; private set; }
         public SupabaseCouponService CouponService { get; private set; }
+        internal SupabaseTamperReportService TamperReportService { get; private set; }
         public SupabaseChatService ChatService { get; private set; }
         public SupabaseIAPService IAPService { get; private set; }
         public SupabaseFriendService FriendService { get; private set; }
@@ -146,6 +147,8 @@ namespace TrueBase.Unity.Config
                 options.ProjectURL,
                 options.PublishableKey,
                 http);
+
+            TamperReportService = new SupabaseTamperReportService(options.ProjectURL, options.PublishableKey, http);
 
             ChatService = new SupabaseChatService(
                 options.ProjectURL,

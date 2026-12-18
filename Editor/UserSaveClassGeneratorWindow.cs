@@ -119,6 +119,9 @@ namespace TrueBase.Editor
                         MessageType.Warning);
 
                 EditorGUILayout.Space(4);
+                _protectValues ??= !ExistingClassTurnsProtectOff();
+                _protectValues = EditorGUILayout.ToggleLeft(new GUIContent("값 보호",
+                    "int·long·float·double·bool 값을 메모리 조작 앱이 찾거나 바꾸기 어렵게 담습니다. 리스트·딕셔너리는 원소 타입이 SafeInt 등으로 바뀝니다."), _protectValues.Value);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     using (new EditorGUI.DisabledScope(unspecifiedNames.Count > 0 || defaultMissing.Count > 0))
@@ -628,6 +631,15 @@ namespace TrueBase.Editor
                                     && !GeneratorTypeCatalog.IsResolvableClrType(ec.CustomType, cache);
         }
 
+        // 창을 열 때 이미 만든 파일의 선택을 따른다. null 이면 아직 안 읽음.
+        private static bool? _protectValues;
+
+        private static bool ExistingClassTurnsProtectOff()
+        {
+            var path = FindExistingClassAssetPath();
+            return path != null && File.Exists(path) && File.ReadAllText(path).Contains(PostgrestOpenApiUserSaveClass.ProtectOffMark);
+        }
+
         private static void BuildPreviewFromColumns()
         {
             var cols = new List<OpenApiColumn>();
@@ -662,7 +674,7 @@ namespace TrueBase.Editor
             }
 
             var ns = EditorSettings.projectGenerationRootNamespace?.Trim() ?? "";
-            _previewText = PostgrestOpenApiUserSaveClass.GenerateSource(cols, ClassName, ns, "user_data");
+            _previewText = PostgrestOpenApiUserSaveClass.GenerateSource(cols, ClassName, ns, "user_data", _protectValues ?? !ExistingClassTurnsProtectOff());
 
             var existingPath = FindExistingClassAssetPath();
             if (existingPath != null && File.Exists(existingPath))

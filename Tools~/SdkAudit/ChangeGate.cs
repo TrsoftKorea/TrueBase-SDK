@@ -20,6 +20,7 @@ namespace SdkAudit
             "Samples~/",
             "docs~/",
             "Tools~/SdkAudit/",
+            "MacBuild~/Editor/Mac~/", // R24 맥 명령 판
             "Admin~/supabase/functions/", // R16 공통 구간·호출 세기·연결값 키 목록
             "Admin~/src/pages/Settings.tsx",
             "Admin~/src/pages/ServerStatus.tsx", // R16 기능 설명
