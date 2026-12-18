@@ -53,6 +53,16 @@ const COVER_CHECK = `
  */
 const SHOTS = [
   {
+    name: '2026-12-18-security', go: '/security',
+    pick: `__card('마지막 발견 시각')`,
+  },
+  { name: '2026-12-18-security-purchases', go: '/security?tab=purchases', pick: `__card('30일 연장')` },
+  {
+    name: '2026-12-18-mac-build-keys', go: '/',
+    setup: `document.querySelector('aside button[title="프로젝트 목록"]').click(); await __w(800); __btn('트루베이스 설정').click(); await __w(1500);`,
+    pick: `__card('발급한 사람')`,
+  },
+  {
     name: '2026-12-17-mac-build', go: '/',
     setup: `document.querySelector('aside button[title="프로젝트 목록"]').click(); await __w(800); __btn('트루베이스 설정').click(); await __w(1500);`,
     pick: `__card('맥 빌드 명령')`,

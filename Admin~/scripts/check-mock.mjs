@@ -182,6 +182,24 @@ for (const p of c24.series) {
   }
 }
 
+// 4 조작 의심 — 요약의 확인 대기 수·목록·플레이어 상세가 같은 숫자를 내고, 결제 금액은 플레이어 상세와 같다
+{
+  const sum = await call('cheats.getSummary')
+  const open = await call('cheats.list', { status: 'open' })
+  const all = await call('cheats.list', { status: 'all' })
+  ok(sum.open_accounts === open.total && open.total > 0, '[4] 조작 의심 확인 대기 수가 목록과 다름')
+  const kinds = new Set(all.rows.flatMap((r) => r.signals.map((s) => s.kind)))
+  ok(kinds.size === 5, '[4] 조작 의심 다섯 종류가 다 있어야 함')
+  ok(open.rows.some((r) => r.total_paid_krw > 0) && open.rows.some((r) => r.total_paid_krw === 0), '[4] 조작 의심에 결제한 사람·안 한 사람이 다 있어야 함')
+  for (const k of kinds) ok((sum.open_by_kind[k] ?? 0) === (await call('cheats.list', { status: 'open', kind: k })).total, `[4] 조작 의심 종류별 수가 다름 ${k}`)
+  for (const r of all.rows) {
+    const one = await call('cheats.player', { accountId: r.account_id })
+    const profile = await call('players.profile', { accountId: r.account_id })
+    ok(one.signals.length === r.signals.length, `[4] 조작 의심 기록 수가 상세와 다름 ${r.account_id}`)
+    ok(r.total_paid_krw === profile.total_paid_krw, `[4] 조작 의심의 결제 금액이 상세와 다름 ${r.account_id}`)
+  }
+}
+
 fs.rmSync(path.dirname(tmp), { recursive: true, force: true })
 if (fail.length) {
   console.log(`가짜 데이터 규칙 위반 ${fail.length}건`)

@@ -105,6 +105,15 @@ export function ensureSchema(db: D1Database): Promise<void> {
         used_at text
       )`),
       db.prepare('create index if not exists oauth_tokens_grant on oauth_tokens (grant_id)'),
+      // 맥 빌드 토큰 — 유니티 「맥에서 빌드」가 맥 연결 값을 받을 때 낸다(macBuild.ts). 해시만 둔다. 폐기하면 줄을 지운다.
+      db.prepare(`create table if not exists mac_build_keys (
+        id text primary key,
+        name text not null,
+        key_hash text not null unique,
+        created_at text not null,
+        created_by text,
+        last_used_at text
+      )`),
     ])
     // must_change 가 생기기 전에 만든 표에 칸을 더한다.
     const { results: cols } = await db.prepare('pragma table_info(passwords)').all<{ name: string }>()

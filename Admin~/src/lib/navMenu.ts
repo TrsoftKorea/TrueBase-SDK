@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import {
   Database, FilePen, Trophy, Settings, Users, ReceiptText, ShoppingBag, Package, Ticket,
   MessageSquare, Send, Inbox, Tags, CalendarClock, ScrollText,
-  Swords, Medal, Server, ClipboardList, ShieldBan, Flag,
+  Swords, Medal, Server, ClipboardList, ShieldBan, ShieldAlert, Flag,
   UserRound, MessagesSquare, Mail, Gift, Crown, Settings2, Gauge,
   Timer, BarChart3, Headset, Activity,
 } from 'lucide-react'
@@ -80,6 +80,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     icon: Gauge,
     items: [
       { to: '/server', label: '서버 상태', icon: Activity },
+      { to: '/security', label: '보안', icon: ShieldAlert },
       { to: '/jobs', label: '자동 작업', icon: Timer },
       { to: '/audit', label: '운영 기록', icon: ClipboardList },
     ],

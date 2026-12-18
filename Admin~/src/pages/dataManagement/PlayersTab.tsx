@@ -7,6 +7,7 @@ import { fetchUserDataFields, isIntegerPgType, pgTypeToValueType, type UserDataF
 import { WhiteCard } from '../../components/ui/Card'
 import { inputCls } from '../../components/ui/Input'
 import { Tag } from '../../components/ui/StatusText'
+import { InfoList } from '../../components/ui/InfoList'
 import { ErrorBanner } from '../../components/ui/ErrorBanner'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { EditDialog } from '../../components/ui/EditDialog'
@@ -299,14 +300,12 @@ function PasteConfirmModal({
       onCancel={onClose}
     >
       <div className="space-y-4">
-        <div className="text-sm text-neutral-600 space-y-1">
-          <p>클립보드 출처: <span className="font-medium text-neutral-800">{clipboard.sourceLabel}</span></p>
-          <p>대상 플레이어: <span className="font-medium text-neutral-800">{playerLabel(targetRow.display_name, targetRow.account_id)}</span></p>
-          <p>필드 수: <span className="font-medium">{fieldCount}개</span></p>
-          {compareLoading
-            ? <p className="text-neutral-500">비교 중…</p>
-            : compared && <p>변경될 필드: <span className="font-medium">{changedCount}개</span></p>}
-        </div>
+        <InfoList items={[
+          { label: '클립보드 출처', value: clipboard.sourceLabel },
+          { label: '대상 플레이어', value: playerLabel(targetRow.display_name, targetRow.account_id) },
+          { label: '필드 수', value: `${fieldCount}개` },
+          { label: '변경 필드', value: compareLoading ? '비교 중…' : compared ? `${changedCount}개` : '확인 못 함' },
+        ]} />
         {noChanges ? (
           <p className="text-xs text-neutral-600 bg-neutral-100 rounded-md px-3 py-2">현재 데이터와 동일하여 변경점이 없습니다.</p>
         ) : compared && (

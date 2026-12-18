@@ -18,6 +18,7 @@ import { Button } from '../components/ui/Button'
 import { inputCls } from '../components/ui/Input'
 import { formatDateTime } from '../components/ui/format'
 import MacBuildCard from './MacBuildCard'
+import MacBuildKeysCard from './MacBuildKeysCard'
 import { KeyGuideToggle, MANAGEMENT_KEY, type StoreKeyStatus } from './Settings'
 
 /**
@@ -28,7 +29,7 @@ import { KeyGuideToggle, MANAGEMENT_KEY, type StoreKeyStatus } from './Settings'
  *    모른다 — 비밀번호는 프로젝트가 아니라 사람에 붙어 모든 프로젝트에 같이 쓰인다.
  *  - 관리 열쇠: 프로젝트마다 Supabase 로그인 설정을 바꾸는 열쇠. 운영자는 열쇠를 만들지도 보지도 않는다 — 대기 프로젝트를
  *    준비할 때 마스터가 넣어 두면, 운영자가 서비스 연결에 넣은 로그인 값이 저절로 Supabase 에 들어간다.
- *  - 맥 빌드: 유니티 「맥에서 빌드」가 접속할 맥(MacBuildCard). 에디터가 생성기 토큰으로 받아 간다.
+ *  - 맥 빌드: 유니티 「맥에서 빌드」가 접속할 맥(MacBuildCard). 에디터가 생성기 토큰이나 맥 빌드 토큰(MacBuildKeysCard)로 받아 간다.
  */
 
 type Invite = {
@@ -96,6 +97,7 @@ export default function TrueBaseSettings({ onBack, onUnauthenticated }: { onBack
         <InvitesCard report={report} />
         <KeysCard report={report} />
         <MacBuildCard report={report} />
+        <MacBuildKeysCard report={report} />
       </div>
     </div>
   )

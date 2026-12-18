@@ -39,9 +39,9 @@ export function SearchActions({
 }
 
 /** 검색 줄이 있으면 그 줄 오른쪽 끝(className="ml-auto"), 없으면 페이지 제목 오른쪽에 둔다. */
-export function RefreshButton({ onClick, loading = false, className = '' }: { onClick: () => void; loading?: boolean; className?: string }) {
+export function RefreshButton({ onClick, loading = false, disabled = false, className = '' }: { onClick: () => void; loading?: boolean; disabled?: boolean; className?: string }) {
   return (
-    <Button variant="outline" size="compact" onClick={onClick} disabled={loading} className={className}>
+    <Button variant="outline" size="compact" onClick={onClick} disabled={loading || disabled} className={className}>
       <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />새로고침
     </Button>
   )

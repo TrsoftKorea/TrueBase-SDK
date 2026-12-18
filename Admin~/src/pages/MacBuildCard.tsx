@@ -87,42 +87,48 @@ export default function MacBuildCard({ report }: { report: (e: unknown, fallback
       <CardHeader
         title="맥 빌드"
         description="유니티의 「맥에서 빌드」가 접속할 맥을 정합니다. 모든 프로젝트가 함께 씁니다."
-        actions={<RefreshButton onClick={() => void load()} loading={state === 'loading'} />}
+        actions={<RefreshButton onClick={() => void load()} loading={state === 'loading'} disabled={saving} />}
       />
 
-      {FIELDS.map(({ field, label, hint, width }) => {
-        // 빈 칸은 저장 버튼이 막는다 — 아직 안 넣은 칸에 오류부터 보이지 않게.
-        const problem = trimmed[field] === '' ? null : macBuildProblem(field, trimmed[field])
-        return (
-          <FormField key={field} label={label} hint={hint} error={problem}>
-            <input
-              aria-label={label}
-              className={`${inputCls} ${width} max-w-full font-mono ${problem ? 'border-red-400 focus:border-red-400 focus:ring-red-200' : ''}`}
-              value={value[field]}
-              disabled={locked}
-              onChange={(e) => { setValue({ ...value, [field]: e.target.value }); setSaved(false) }}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoComplete="off"
-            />
-          </FormField>
-        )
-      })}
+      {state === 'failed' ? (
+        <p className="text-sm text-red-600">맥 빌드 설정을 불러오지 못했습니다. 새로고침해 주세요.</p>
+      ) : (
+        <>
+          {FIELDS.map(({ field, label, hint, width }) => {
+            // 빈 칸은 저장 버튼이 막는다 — 아직 안 넣은 칸에 오류부터 보이지 않게.
+            const problem = trimmed[field] === '' ? null : macBuildProblem(field, trimmed[field])
+            return (
+              <FormField key={field} label={label} hint={hint} error={problem}>
+                <input
+                  aria-label={label}
+                  className={`${inputCls} ${width} max-w-full font-mono ${problem ? 'border-red-400 focus:border-red-400 focus:ring-red-200' : ''}`}
+                  value={value[field]}
+                  disabled={locked}
+                  onChange={(e) => { setValue({ ...value, [field]: e.target.value }); setSaved(false) }}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                />
+              </FormField>
+            )
+          })}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={() => void save()} disabled={locked || !valid || !changed}>
-          {saving && !confirming && <Loader2 className="w-4 h-4 animate-spin" />}
-          저장
-        </Button>
-        {stored && (
-          <Button variant="dangerOutline" onClick={() => { setClearError(''); setConfirming(true) }} disabled={locked}>
-            <Trash2 className="w-4 h-4" />
-            삭제
-          </Button>
-        )}
-        {saved && <span className="text-sm text-green-600 whitespace-nowrap">저장했습니다.</span>}
-        {stored && <LastEdited at={stored.updatedAt} by={stored.updatedBy} />}
-      </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" onClick={() => void save()} disabled={locked || !valid || !changed}>
+              {saving && !confirming && <Loader2 className="w-4 h-4 animate-spin" />}
+              저장
+            </Button>
+            {stored && (
+              <Button variant="dangerOutline" onClick={() => { setClearError(''); setConfirming(true) }} disabled={locked}>
+                <Trash2 className="w-4 h-4" />
+                삭제
+              </Button>
+            )}
+            {saved && <span className="text-sm text-green-600 whitespace-nowrap">저장했습니다.</span>}
+            {stored && <LastEdited at={stored.updatedAt} by={stored.updatedBy} />}
+          </div>
+        </>
+      )}
 
       <ConfirmDialog
         open={confirming}

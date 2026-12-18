@@ -27,6 +27,7 @@ import Coupons from './pages/Coupons'
 import Support from './pages/Support'
 import ChatModeration from './pages/ChatModeration'
 import Reports from './pages/Reports'
+import Cheats from './pages/Cheats'
 import Settings from './pages/Settings'
 import Lobbies from './pages/Lobbies'
 import MatchRewards from './pages/MatchRewards'
@@ -60,6 +61,13 @@ function OldDataManagement() {
   rest.delete('tab')
   const search = rest.toString()
   return <Navigate to={`/player-data${search ? `?${search}` : ''}`} replace />
+}
+
+/** 「보안」의 예전 주소 — 탭·플레이어 거르기 값을 그대로 넘긴다. */
+function OldCheats() {
+  const [params] = useSearchParams()
+  const search = params.toString()
+  return <Navigate to={`/security${search ? `?${search}` : ''}`} replace />
 }
 
 function readOutcomes(): SignInOutcome[] {
@@ -217,6 +225,8 @@ export default function App() {
         <Route path="/support" element={<Support target={target} onUnauthenticated={signOut} />} />
         <Route path="/chat" element={<ChatModeration target={target} onUnauthenticated={signOut} />} />
         <Route path="/reports" element={<Reports target={target} onUnauthenticated={signOut} />} />
+        <Route path="/security" element={<Cheats target={target} onUnauthenticated={signOut} />} />
+        <Route path="/cheats" element={<OldCheats />} />
         <Route path="/settings" element={<Settings target={target} isMaster={me.isMaster} onUnauthenticated={signOut} />} />
         <Route path="/friends" element={<Navigate to="/settings?tab=player" replace />} />
         <Route path="/lobbies" element={<Lobbies target={target} onUnauthenticated={signOut} />} />

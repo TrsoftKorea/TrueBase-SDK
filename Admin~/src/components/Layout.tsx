@@ -76,6 +76,11 @@ const readOpenReports = (target: ProjectTarget) =>
   callAdmin<{ total?: number }>(target, 'reports.list', { status: 'open', page: 1 })
     .then((d) => (typeof d.total === 'number' ? d.total : null))
 
+/** 확인 대기 중인 조작 의심 계정 수 — 보안 메뉴. */
+const readOpenCheats = (target: ProjectTarget) =>
+  callAdmin<{ open_accounts?: number } | null>(target, 'cheats.getSummary')
+    .then((d) => (typeof d?.open_accounts === 'number' ? d.open_accounts : null))
+
 /** 확인이 필요한 자동 작업 수 — 자동 작업 메뉴. 화면의 「확인이 필요한 작업」과 같은 판정이다. */
 const readBadJobs = (target: ProjectTarget) =>
   callAdmin<Job[]>(target, 'jobs.list')
@@ -211,9 +216,10 @@ export function Layout({
   const aiPending = usePolledCount(target, location.pathname, readAiPending)
   // 묶음 안 메뉴의 빨간 표시 — 묶음이 접혀 있으면 묶음 줄에 합계를 띄운다.
   const openReports = usePolledCount(target, location.pathname, readOpenReports)
+  const openCheats = usePolledCount(target, location.pathname, readOpenCheats)
   const badJobs = usePolledCount(target, location.pathname, readBadJobs)
   const alertBadges: Record<string, number | null> = {
-    '/items': brokenItems, '/reports': openReports, '/jobs': badJobs, [SUPPORT_ITEM.to]: waitingSupport,
+    '/items': brokenItems, '/reports': openReports, '/security': openCheats, '/jobs': badJobs, [SUPPORT_ITEM.to]: waitingSupport,
   }
 
   // 숨긴 메뉴도 지금 보는 화면이거나 처리할 일(빨간 숫자)이 있으면 그동안 보인다.

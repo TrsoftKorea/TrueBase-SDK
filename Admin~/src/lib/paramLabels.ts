@@ -35,6 +35,7 @@ export const PARAM_LABELS: Record<string, string> = {
   timeZone: '시간대', defaultLanguage: '기본 언어', withdrawalDelayDays: '탈퇴 유예', guestInactiveDays: '게스트 자동 삭제',
   webWithdrawal: '웹 계정 삭제', playnanoo: '플레이나누 병행',
   openForNew: '나중에 들어온 플레이어', push: '푸시', pushIsAd: '광고성 푸시',
+  memoryReport: '기기 감지 기록', appCheck: '정품 앱 확인', trustedSigners: '허용 앱 서명', target: '데이터 필드', days: '기간',
   titlePrefix: '제목 앞 표시', footer: '수신 거부 안내', question: '질문', answer: '답', categoryId: '분류',
 }
 
@@ -58,6 +59,8 @@ export const PARAM_VALUE_LABELS: Record<string, Record<string, string>> = {
 /** 같은 인자 이름이라도 action 마다 뜻이 다른 값 — 그 화면의 이름표와 같은 말로. */
 export const ACTION_VALUE_LABELS: Record<string, Record<string, Record<string, string>>> = {
   'reports.setStatus': { status: { open: '처리 대기', resolved: '처리 완료', dismissed: '기각' } },
+  'cheats.setStatus': { status: { open: '확인 대기', normal: '정상', confirmed: '조작 확인' } },
+  'cheats.setPurchaseCheck': { kind: { period: '기간 연장', permanent: '영구' } },
   'support.setStatus': { status: { open: '답변 대기', answered: '답변 완료', closed: '종료' } },
   'reports.setReasonLabel': { code: DEFAULT_REASON_LABELS },
 }
@@ -66,7 +69,7 @@ export const ACTION_VALUE_LABELS: Record<string, Record<string, Record<string, s
 export const PARAM_UNITS: Record<string, { unit: string; zeroOff?: boolean }> = {
   expiresDays: { unit: '일' }, mailExpiresDays: { unit: '일' }, withdrawalDelayDays: { unit: '일' },
   guestInactiveDays: { unit: '일', zeroOff: true }, expiredRetentionDays: { unit: '일' }, repeatDom: { unit: '일' },
-  minutes: { unit: '분' }, lobbyExpireMinutes: { unit: '분' }, blockMinutes: { unit: '분' },
+  days: { unit: '일' }, minutes: { unit: '분' }, lobbyExpireMinutes: { unit: '분' }, blockMinutes: { unit: '분' },
   requestCooldownSeconds: { unit: '초' }, inviteCooldownSeconds: { unit: '초' }, windowSeconds: { unit: '초' },
 }
 

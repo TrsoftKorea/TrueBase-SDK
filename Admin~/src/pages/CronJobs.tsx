@@ -36,6 +36,8 @@ const JOB_LABELS: Record<string, string> = {
   'auth-config-sync-check': '로그인 설정 반영이 제때 됐는지 확인',
   'push-send': '남은 푸시 알림 보내기',
   'push-outbox-cleanup': '30일 지난 푸시 기록 정리',
+  'cheat-scan': '조작 의심 검사',
+  'cheat-stats': '조작 의심 기준 계산',
 }
 
 export default function CronJobs({

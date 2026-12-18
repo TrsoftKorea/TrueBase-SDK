@@ -180,6 +180,53 @@ export const AI_ACTION_PARAMS: Record<string, { params: Record<string, string>; 
       "Number"
     ]
   },
+  "cheats.deletePurchaseCheck": {
+    "params": {
+      "productId": "string"
+    }
+  },
+  "cheats.getPurchaseChecks": {
+    "params": {}
+  },
+  "cheats.getSummary": {
+    "params": {}
+  },
+  "cheats.list": {
+    "params": {
+      "status": "string?",
+      "kind": "string?",
+      "search": "string?",
+      "pageSize": "integer 1~100",
+      "page": "any"
+    }
+  },
+  "cheats.player": {
+    "params": {
+      "accountId": "string"
+    }
+  },
+  "cheats.setPurchaseCheck": {
+    "params": {
+      "productId": "string",
+      "target": "string",
+      "kind": "string",
+      "days": "any"
+    }
+  },
+  "cheats.setStatus": {
+    "params": {
+      "accountId": "string",
+      "status": "string",
+      "ids": "any"
+    }
+  },
+  "cheats.settingsUpdate": {
+    "params": {
+      "trustedSigners": "any",
+      "memoryReport": "any",
+      "appCheck": "any"
+    }
+  },
   "coupons.codes": {
     "params": {
       "id": "string",

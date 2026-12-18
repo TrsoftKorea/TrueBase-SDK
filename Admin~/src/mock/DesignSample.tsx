@@ -215,6 +215,7 @@ export default function DesignSample() {
               <div className="flex items-center gap-4">
                 <RefreshButton onClick={() => {}} />
                 <RefreshButton onClick={() => {}} loading />
+                <RefreshButton onClick={() => {}} disabled />
                 <Switch value={on} onChange={setOn} label="사용" />
               </div>
             </Sample>

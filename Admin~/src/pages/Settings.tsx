@@ -398,14 +398,14 @@ function keyTitle(k: StoreKeyDef | undefined): string {
 export const MANAGEMENT_KEY = STORE_KEYS.find((k) => k.key === 'SUPABASE_MANAGEMENT_TOKEN')!
 
 /** 입력칸 옆 "가져오는 방법" — 누르면 발급처 바로 가기·단계가 펼쳐진다. */
-export function KeyGuideToggle({ guide }: { guide: KeyGuide }) {
+export function KeyGuideToggle({ guide, label = '가져오는 방법' }: { guide: KeyGuide; label?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div>
       <button type="button" onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1 text-xs text-[#1677ff] hover:underline">
         <CircleHelp className="w-3.5 h-3.5" />
-        가져오는 방법
+        {label}
         {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
       </button>
       {open && (

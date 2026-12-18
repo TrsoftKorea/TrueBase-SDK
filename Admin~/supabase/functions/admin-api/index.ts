@@ -905,6 +905,19 @@ async function queueAiRequest(db: SupabaseClient, action: string, params: Record
 
 const MASTER_ONLY_ACTIONS = new Set(["operators.setDisabled", "operators.delete", "players.resetAll", "withdrawals.deleteNow"]);
 
+/** 구매 대조 저장·삭제의 DB 오류 글 → 운영자가 읽을 말. 모르는 것은 그대로 둔다. */
+const purchaseCheckError = (m: string): string => {
+  const missing = /purchase_check_field_not_found: (.*)/.exec(m);
+  if (missing) return `없는 데이터 필드입니다: ${missing[1]}`;
+  const mixed = /purchase_check_kind_mixed: (.*)/.exec(m);
+  if (mixed) return `다른 상품이 이 데이터 필드를 다른 종류로 쓰고 있습니다: ${mixed[1]}`;
+  if (m.includes("purchase_check_product_required")) return "상품 ID를 넣어 주세요.";
+  if (m.includes("purchase_check_kind_invalid")) return "종류가 올바르지 않습니다.";
+  if (m.includes("purchase_check_days_invalid")) return "기간은 1~36500일 사이로 넣어 주세요.";
+  if (m.includes("purchase_check_not_found")) return "이미 삭제된 상품입니다.";
+  return m;
+};
+
 const ACTIVATE_ERRORS: Record<string, string> = {
   console_name_required: "프로젝트 이름을 입력해 주세요.",
   console_name_too_long: "프로젝트 이름은 40자까지입니다.",
@@ -2153,6 +2166,84 @@ async function handleAction(
       case "reports.getPlayerSummary": {
         const { data, error } = await db.rpc("ts_admin_player_safety_summary", { p_account_id: str(params, "accountId") });
         if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      // 조작 의심 — 기기 감지·서버 비교로 모은 기록. 표시만 하고 플레이어에게는 아무 일도 일어나지 않는다.
+      case "cheats.getSummary": {
+        const { data, error } = await db.rpc("ts_admin_cheat_summary");
+        if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      case "cheats.list": {
+        const status = optStr(params, "status");
+        const { data, error } = await db.rpc("ts_admin_cheat_list", {
+          p_status: status === "all" ? null : status || "open",
+          p_kind: optStr(params, "kind") || null,
+          p_search: optStr(params, "search").trim() || null,
+          p_page: typeof params["page"] === "number" && params["page"] > 0 ? params["page"] : 1,
+          p_page_size: pageSizeOf(params, 20),
+        });
+        if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      case "cheats.player": {
+        const { data, error } = await db.rpc("ts_admin_cheat_player", { p_account: str(params, "accountId") });
+        if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      // 화면에 보인 기록만 바꾼다 — 번호 없이 보내면 그사이 생긴, 운영자가 못 본 기록까지 함께 처리된다.
+      case "cheats.setStatus": {
+        const ids = Array.isArray(params["ids"]) ? (params["ids"] as unknown[]).filter((v): v is number => Number.isSafeInteger(v)) : [];
+        if (ids.length === 0) return fail("표시할 기록을 고르세요.", 400);
+        const { data, error } = await db.rpc("ts_admin_cheat_set_status", {
+          p_account: str(params, "accountId"), p_ids: ids, p_status: str(params, "status"), p_by: email,
+        });
+        if (error) return fail(error.message === "cheat_status_invalid" ? "알 수 없는 상태입니다." : error.message, 400);
+        return json({ ok: true, data: { updated: data } });
+      }
+
+      // 보낸 것만 바꾼다. trustedSigners 는 목록 전체(인증서 SHA-256 의 base64url).
+      case "cheats.settingsUpdate": {
+        const signers = params["trustedSigners"];
+        if (signers !== undefined && (!Array.isArray(signers) || signers.length > 50
+            || signers.some((v) => typeof v !== "string" || !/^[A-Za-z0-9_-]{43}=?$/.test(v)))) {
+          return fail("앱 서명의 형식이 맞지 않습니다.", 400);
+        }
+        const { data, error } = await db.rpc("ts_admin_cheat_settings_update", {
+          p_memory_report: typeof params["memoryReport"] === "boolean" ? params["memoryReport"] : null,
+          p_app_check: typeof params["appCheck"] === "boolean" ? params["appCheck"] : null,
+          p_trusted_signers: signers === undefined ? null : [...new Set(signers as string[])],
+          p_by: email,
+        });
+        if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      case "cheats.getPurchaseChecks": {
+        const { data, error } = await db.rpc("ts_admin_purchase_checks_list");
+        if (error) throw new Error(error.message);
+        return json({ ok: true, data });
+      }
+
+      case "cheats.setPurchaseCheck": {
+        const { data, error } = await db.rpc("ts_admin_purchase_check_set", {
+          p_product_id: str(params, "productId"),
+          p_target: str(params, "target"),
+          p_kind: str(params, "kind"),
+          p_days: typeof params["days"] === "number" ? params["days"] : null,
+          p_by: email,
+        });
+        if (error) return fail(purchaseCheckError(error.message), 400);
+        return json({ ok: true, data });
+      }
+
+      case "cheats.deletePurchaseCheck": {
+        const { data, error } = await db.rpc("ts_admin_purchase_check_delete", { p_product_id: str(params, "productId") });
+        if (error) return fail(purchaseCheckError(error.message), 400);
         return json({ ok: true, data });
       }
 

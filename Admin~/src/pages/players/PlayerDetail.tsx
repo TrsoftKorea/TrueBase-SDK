@@ -25,6 +25,7 @@ import MailsTab from './MailsTab'
 import CouponsTab from './CouponsTab'
 import LegalConsentsCard from './LegalConsentsCard'
 import SafetyCard from './SafetyCard'
+import CheatCard from './CheatCard'
 import { CancelWithdrawalDialog, DeleteAccountDialog, type AccountTarget } from './AccountDialogs'
 import { PLAYNANOO_BLOCKED, playnanooReason, usePlaynanoo } from '../../lib/playnanoo'
 
@@ -418,6 +419,8 @@ export default function PlayerDetail({
       </WhiteCard>
 
       <SafetyCard target={target} accountId={accountId} name={shownName || null} onUnauthenticated={onUnauthenticated} />
+
+      <CheatCard target={target} accountId={accountId} onUnauthenticated={onUnauthenticated} />
 
       <WhiteCard className="p-5 space-y-3">
         <CardHeader title="관련 기록" description="이 플레이어의 기록을 해당 화면에서 봅니다." />

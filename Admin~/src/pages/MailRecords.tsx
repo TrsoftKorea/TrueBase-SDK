@@ -425,7 +425,7 @@ export default function MailRecords({
               <div className="text-neutral-800">{selectedBatch?.title}</div>
               {undo === 'recall' && detail && (
                 <InfoList items={[
-                  { label: '취소할 우편', value: `${formatCount(detail.stats.unclaimed_count)}통`, tone: 'danger' },
+                  { label: '취소 대상', value: `${formatCount(detail.stats.unclaimed_count)}통`, tone: 'danger' },
                   { label: '받음', value: `${formatCount(detail.stats.claimed_count)}통` },
                 ]} />
               )}

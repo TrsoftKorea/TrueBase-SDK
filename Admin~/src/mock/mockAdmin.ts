@@ -553,6 +553,7 @@ const CRON_SCHEDULES: [string, string][] = [
   ['cleanup-user-data-logs', '0 3 * * *'], ['cleanup-cron-run-details', '40 3 * * *'], ['purchase-refund-sync-google', '0 4 * * *'],
   ['ts_friend_request_cleanup', '20 4 * * *'], ['purchase-price-sync', '30 4 * * *'], ['auth-config-sync', '15 5 * * 1'], ['auth-config-sync-check', '45 5 * * *'],
   ['push-send', '* * * * *'], ['push-outbox-cleanup', '50 3 * * *'],
+  ['cheat-scan', '*/15 * * * *'], ['cheat-stats', '40 18 * * *'],
   ['guest-inactive-sweep', '20 * * * *'], ['support-retention', '35 4 * * *'], ['support-retention-check', '35 5 * * *'],
 ]
 
@@ -640,6 +641,99 @@ function countReasons(rows: MockReport[]): Record<string, number> {
   for (const x of rows) for (const reason of x.reasons) out[reason] = (out[reason] ?? 0) + 1
   return out
 }
+
+// ── 조작 의심 ── 목록·요약·플레이어 상세가 이 배열 하나에서 나온다(규칙 4). 결제 금액은 플레이어 표와 같은 값이다.
+// 다섯 종류, 결제한 사람(마법사이·용사김)과 안 한 사람, 판단한 기록과 안 한 기록이 다 보이게 섞는다.
+type MockCheat = {
+  id: number; account_id: string; kind: string; target: string; detail: Record<string, unknown>; hits: number
+  first_at: string; last_at: string; status: 'open' | 'normal' | 'confirmed'; status_by: string | null; status_at: string | null
+}
+const MOCK_SIGNER = 'pnpa8e8eCArtvmaf49bJE1f5iG5-XLSU6w1U9ZvI96g'
+const CHEAT_NONAME = 'b0c7e1d2-0000-4000-8000-000000000042'
+const mockCheats: MockCheat[] = (() => {
+  const at = (daysAgo: number, hm: string) => `${addDays(kstToday(), -daysAgo)}T${hm}:00+09:00`
+  const c = (id: number, account_id: string, kind: string, target: string, detail: Record<string, unknown>, hits: number, first: number, last: number, o: Partial<MockCheat> = {}): MockCheat =>
+    ({ id, account_id, kind, target, detail, hits, first_at: at(first, '11:05'), last_at: at(last, '08:35'), status: 'open', status_by: null, status_at: null, ...o })
+  const done = (status: 'normal' | 'confirmed', daysAgo: number): Partial<MockCheat> => ({ status, status_by: MOCK_EMAIL, status_at: at(daysAgo, '15:00') })
+  return [
+    c(1, CHEAT_NONAME, 'value', 'gold', { value: 1.2e102, high: 480000, typical: 3200 }, 3, 2, 0),
+    c(2, CHEAT_NONAME, 'memory', 'gold', {}, 7, 2, 0),
+    c(3, CHEAT_NONAME, 'value', 'heroes[*].level', { value: 99999, high: 60, typical: 12 }, 2, 1, 0),
+    c(4, CHEAT_NONAME, 'gain', 'potions.hp', { value: 2500000, high: 120, typical: 8, day: addDays(kstToday(), -1) }, 1, 1, 1),
+    c(12, 'a6', 'value', 'familiarStoneShopCount', { value: 999999990, high: 958500, typical: 12078 }, 2, 3, 2),
+    c(5, 'a8', 'gain', 'gold', { value: 73500000000000, high: 260000, typical: 1800, day: addDays(kstToday(), -1) }, 1, 1, 1),
+    c(6, 'a7', 'purchase', 'vip_until', { check: 'period', value: 0, until: at(-300, '09:00'), expected_until: at(-12, '09:00'), refunded: false }, 4, 4, 1),
+    c(7, 'a5', 'purchase', 'ad_removed', { check: 'permanent', value: true, until: null, expected_until: null, refunded: true }, 1, 2, 2),
+    c(8, 'a6', 'app', 'modified', { platform: 'android', reason: 'not_from_store', signer: MOCK_SIGNER, app: 'UNRECOGNIZED_VERSION', license: 'UNLICENSED', device: ['MEETS_DEVICE_INTEGRITY'] }, 5, 3, 2),
+    // 조작한 계정은 한꺼번에 여러 필드를 바꿔 기록이 수십 건씩 달린다 — 표로 줄어드는 모습.
+    ...Array.from({ length: 14 }, (_, i) => c(20 + i, CHEAT_NONAME, 'value', `stage_clears[${i}]`, { value: 99999 - i * 731, high: 12 + i, typical: 3 }, 1, 1, 0)),
+    c(9, 'a2', 'value', 'level', { value: 9999, high: 72, typical: 14 }, 6, 24, 20, done('confirmed', 20)),
+    c(10, 'a9', 'memory', 'level', {}, 1, 6, 6, done('normal', 5)),
+    c(11, 'a3', 'memory', 'unknown', {}, 2, 4, 3),
+  ]
+})()
+const mockAppChecks: Record<string, { verdict: string; platform: string; detail: Record<string, unknown>; app_version: string; checked_at: string }> = (() => {
+  const at = (daysAgo: number, hm: string) => `${addDays(kstToday(), -daysAgo)}T${hm}:00+09:00`
+  const ok = { app: 'PLAY_RECOGNIZED', license: 'LICENSED', device: ['MEETS_DEVICE_INTEGRITY'] }
+  return {
+    a9: { verdict: 'ok', platform: 'android', detail: ok, app_version: '1.4.2', checked_at: at(0, '10:12') },
+    a7: { verdict: 'ok', platform: 'android', detail: ok, app_version: '1.4.1', checked_at: at(3, '08:05') },
+    a6: { verdict: 'modified', platform: 'android', detail: { reason: 'not_from_store', signer: MOCK_SIGNER }, app_version: '1.4.2', checked_at: at(2, '13:20') },
+    a8: { verdict: 'unknown', platform: 'ios', detail: { reason: 'apple_config_not_set' }, app_version: '1.4.2', checked_at: at(1, '21:40') },
+  }
+})()
+let cheatSettings = { memory_report: true, app_check: true, trusted_signers: ['Vq3k8sXW0c5m2rTnQb7yLdE9fGhJ1aZpUoIiKxMwNvA'], updated_at: addDays(kstToday(), -2) + 'T11:20:00+09:00' as string | null, updated_by: MOCK_EMAIL as string | null }
+// 검사가 멈춘 모습을 볼 때 — 브라우저 콘솔에서 __mockCheatScan(3) 이면 3시간 전, __mockCheatScan(null) 이면 돈 적 없음. 기준 없음은 __mockCheatBase(0).
+let cheatScanHoursAgo: number | null = 0
+let cheatFields = 18
+Object.assign(globalThis, {
+  __mockCheatScan: (h: number | null) => { cheatScanHoursAgo = h },
+  __mockCheatBase: (n: number) => { cheatFields = n },
+})
+const cheatSummary = () => {
+  const open = mockCheats.filter((x) => x.status === 'open')
+  const count = (xs: string[]) => xs.reduce<Record<string, number>>((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {})
+  const byKind = new Set(open.map((x) => `${x.kind}|${x.account_id}`))
+  return {
+    open_accounts: new Set(open.map((x) => x.account_id)).size,
+    open_by_kind: count([...byKind].map((k) => k.split('|')[0]!)),
+    checked_fields: cheatFields, checked_gain_fields: Math.max(0, cheatFields - 7),
+    app_checks: count(Object.values(mockAppChecks).map((x) => x.verdict)),
+    scanned_at: cheatScanHoursAgo === null ? null : new Date(Math.floor(Date.now() / 900_000) * 900_000 - cheatScanHoursAgo * 3600_000).toISOString(),
+    stats_at: addDays(kstToday(), -1) + 'T03:40:00+09:00',
+    ...cheatSettings,
+  }
+}
+const cheatSignalView = ({ account_id: _a, ...x }: MockCheat) => x
+function cheatList(p: Record<string, unknown>) {
+  const status = String(p['status'] || 'open')
+  const kind = String(p['kind'] ?? '')
+  const search = String(p['search'] ?? '').trim()
+  const mine = mockCheats.filter((x) => (status === 'all' || x.status === status) && (!kind || x.kind === kind))
+  const rows = [...new Set(mine.map((x) => x.account_id))].map((acc) => {
+    const signals = mine.filter((x) => x.account_id === acc).sort((a, b) => b.last_at.localeCompare(a.last_at) || a.id - b.id)
+    const pl = PLAYERS.find((x) => x.account_id === acc)!
+    const paid = purchaseRows().filter((r) => r.account_id === acc && !r.refunded_at && r.is_test !== true && r.is_free !== true)
+    const check = mockAppChecks[acc]
+    return {
+      account_id: acc, user_id: `10${acc.charCodeAt(0)}${acc.slice(-1)}4471`, display_name: pl.display_name,
+      first_at: signals.map((x) => x.first_at).sort()[0]!, last_at: signals[0]!.last_at, signals: signals.map(cheatSignalView),
+      total_paid_krw: pl.total_paid_krw, last_paid_at: (paid[0]?.verified_at as string | undefined) ?? null, last_activity_at: pl.last_activity_at,
+      app_check: check ? { verdict: check.verdict, platform: check.platform, detail: check.detail, checked_at: check.checked_at } : null,
+    }
+  }).filter((r) => !search || (r.display_name ?? '').includes(search) || r.user_id === search || r.account_id.startsWith(search))
+    .sort((a, b) => b.last_at.localeCompare(a.last_at) || a.account_id.localeCompare(b.account_id))
+  return { rows, total: rows.length, pageSize: 20 }
+}
+type MockPurchaseCheck = { product_id: string; target: string; kind: string; days: number | null; created_at: string; updated_at: string; updated_by: string }
+let purchaseChecks: MockPurchaseCheck[] = [
+  { product_id: 'monthly_pass', target: 'vip_until', kind: 'period', days: 30, created_at: addDays(kstToday(), -5) + 'T10:00:00+09:00', updated_at: addDays(kstToday(), -5) + 'T10:00:00+09:00', updated_by: MOCK_EMAIL },
+  { product_id: 'remove_ads', target: 'ad_removed', kind: 'permanent', days: null, created_at: addDays(kstToday(), -5) + 'T10:03:00+09:00', updated_at: addDays(kstToday(), -3) + 'T16:40:00+09:00', updated_by: MOCK_EMAIL },
+]
+const purchaseChecksView = () => ({
+  checks: [...purchaseChecks].sort((a, b) => a.product_id.localeCompare(b.product_id)),
+  products: ['gem_pack_large', 'gem_pack_small', 'monthly_pass', 'remove_ads', 'season_pass', 'starter_bundle'],
+})
 
 function purchaseList(p: Record<string, unknown>) {
   let rows = purchaseRows().map((r) => ({ ...r, display_name: playerNameOf(r.account_id as string | null) }))
@@ -774,6 +868,8 @@ const userDataCols: MockUserDataCol[] = [
   { column_name: 'gold', data_type: 'bigint', is_nullable: 'NO', column_default: '0', description: '보유 골드' },
   { column_name: 'level', data_type: 'integer', is_nullable: 'NO', column_default: '1', description: '플레이어 레벨' },
   { column_name: 'title_name', data_type: 'text', is_nullable: 'NO', column_default: "''::text", description: '장착한 칭호' },
+  { column_name: 'vip_until', data_type: 'bigint', is_nullable: 'NO', column_default: '0', description: 'VIP 기한' },
+  { column_name: 'ad_removed', data_type: 'boolean', is_nullable: 'NO', column_default: 'false', description: '광고 제거' },
   // field_type: 운영 콘솔에서 정한 리스트·딕셔너리 타입(열거형·클래스는 이름 없이 enum·class). inventory 는 타입을 안 정한
   // 옛 묶음 데이터 필드, crops 는 열거형 이름을 적던 때의 옛 값(화면은 열거형으로 읽는다).
   { column_name: 'inventory', data_type: 'jsonb', is_nullable: 'YES', column_default: null, field_type: null, description: null },
@@ -795,14 +891,20 @@ const mockLook = (target: ProjectTarget) => {
   return { color: null, display_name: name, icon: null, active: name !== null }
 }
 
-const SAVE_VALUES: Record<string, unknown> = { gold: 5200, level: 12, title_name: '용사', inventory: { gem: 50 } }
-const SAVE_DEFAULTS: Record<string, unknown> = { gold: 0, level: 1, title_name: '', inventory: null }
+const SAVE_VALUES: Record<string, unknown> = { gold: 5200, level: 12, title_name: '용사', vip_until: 0, ad_removed: false, inventory: { gem: 50 } }
+const SAVE_DEFAULTS: Record<string, unknown> = { gold: 0, level: 1, title_name: '', vip_until: 0, ad_removed: false, inventory: null }
 const resetAccounts = new Set<string>()
 
 // 맥 빌드 연결 값(저장소에 한 벌). 새로고침하면 처음 값.
 let mockMacBuild: (MacBuildValue & { updatedAt: string; updatedBy: string }) | null = {
   host: '192.168.0.10', user: 'builder', command: DEFAULT_MAC_COMMAND, updatedAt: addDays(kstToday(), -1) + 'T16:20:00+09:00', updatedBy: MOCK_EMAIL,
 }
+
+// 맥 빌드 토큰 — 쓴 적 있는 것 하나·아직 안 쓴 것 하나. 원문은 발급 응답에만 있다.
+let mockMacBuildKeys = [
+  { id: 'mk2', name: '외주 게임', createdAt: addDays(kstToday(), -2) + 'T11:00:00+09:00', createdBy: MOCK_EMAIL, lastUsedAt: null as string | null },
+  { id: 'mk1', name: '마왕은 힘들어 빌드 PC', createdAt: addDays(kstToday(), -6) + 'T15:30:00+09:00', createdBy: MOCK_EMAIL, lastUsedAt: addDays(kstToday(), 0) + 'T09:12:00+09:00' as string | null },
+]
 
 let mockAiConnections = [
   { id: 'g1', client_name: 'Claude', created_at: addDays(kstToday(), -3) + 'T14:20:00+09:00', last_used_at: addDays(kstToday(), 0) + 'T10:05:00+09:00' },
@@ -1198,6 +1300,19 @@ const HANDLERS: Record<string, Handler> = {
     return mockMacBuild
   },
   'hub.macBuild.clear': () => { mockMacBuild = null; return null },
+  'hub.macBuild.keys.list': () => mockMacBuildKeys,
+  'hub.macBuild.keys.issue': (_t, p) => {
+    const name = String(p['name'] ?? '').trim()
+    if (!name) throw new Error('이름을 넣어 주세요.')
+    const key = 'tbmac_' + Array.from({ length: 43 }, (_, i) => 'AbCdEfGhJkMnPqRsTuVwXyZ23456789-_'[(i * 7 + name.length) % 33]).join('')
+    const row = { id: `mk${Date.now()}`, name, createdAt: new Date().toISOString(), createdBy: MOCK_EMAIL, lastUsedAt: null as string | null }
+    mockMacBuildKeys = [row, ...mockMacBuildKeys]
+    return { ...row, key }
+  },
+  'hub.macBuild.keys.revoke': (_t, p) => {
+    mockMacBuildKeys = mockMacBuildKeys.filter((k) => k.id !== p['id'])
+    return null
+  },
   // AI 연결 — 내 연결 목록·끊기.
   'hub.ai.connections.list': () => mockAiConnections,
   'hub.ai.connections.revoke': (_t, p) => {
@@ -1828,6 +1943,55 @@ const HANDLERS: Record<string, Handler> = {
       incoming: i < 0 ? [] : [{ request_id: `req-${at(2).account_id}-${at(0).account_id}`, account_id: at(2).account_id, display_name: at(2).display_name, created_at: '2026-11-01T12:00:00+09:00' }],
       outgoing: i < 0 ? [] : [{ request_id: `req-${at(0).account_id}-${at(-2).account_id}`, account_id: at(-2).account_id, display_name: at(-2).display_name, created_at: '2026-11-01T12:00:00+09:00' }],
     }
+  },
+  'cheats.getSummary': () => cheatSummary(),
+  'cheats.list': (_t, p) => cheatList(p),
+  'cheats.player': (_t, p) => {
+    const acc = String(p['accountId'] ?? '')
+    return {
+      signals: mockCheats.filter((x) => x.account_id === acc).sort((a, b) => b.last_at.localeCompare(a.last_at) || a.id - b.id).map(cheatSignalView),
+      app_check: mockAppChecks[acc] ?? null,
+    }
+  },
+  'cheats.setStatus': (_t, p) => {
+    const status = String(p['status'] ?? '')
+    if (!['open', 'normal', 'confirmed'].includes(status)) throw new Error('알 수 없는 상태입니다.')
+    const ids = new Set(Array.isArray(p['ids']) ? p['ids'].map(Number) : [])
+    if (ids.size === 0) throw new Error('표시할 기록을 고르세요.')
+    let updated = 0
+    for (const x of mockCheats) {
+      if (x.account_id !== p['accountId'] || !ids.has(x.id)) continue
+      Object.assign(x, { status, status_by: MOCK_EMAIL, status_at: new Date().toISOString() })
+      updated++
+    }
+    return { updated }
+  },
+  'cheats.settingsUpdate': (_t, p) => {
+    const signers = p['trustedSigners']
+    if (signers !== undefined && (!Array.isArray(signers) || signers.some((v) => !/^[A-Za-z0-9_-]{43}=?$/.test(String(v))))) throw new Error('앱 서명의 형식이 맞지 않습니다.')
+    cheatSettings = {
+      memory_report: typeof p['memoryReport'] === 'boolean' ? p['memoryReport'] : cheatSettings.memory_report,
+      app_check: typeof p['appCheck'] === 'boolean' ? p['appCheck'] : cheatSettings.app_check,
+      trusted_signers: Array.isArray(signers) ? signers.map(String) : cheatSettings.trusted_signers,
+      updated_at: new Date().toISOString(), updated_by: MOCK_EMAIL,
+    }
+    return cheatSummary()
+  },
+  'cheats.getPurchaseChecks': () => purchaseChecksView(),
+  'cheats.setPurchaseCheck': (_t, p) => {
+    const product = String(p['productId'] ?? '').trim(), target = String(p['target'] ?? '').trim(), kind = String(p['kind'] ?? '')
+    const days = typeof p['days'] === 'number' ? p['days'] : null
+    if (kind === 'period' && (days === null || days < 1 || days > 36500)) throw new Error('기간은 1~36500일 사이로 넣어 주세요.')
+    if (!userDataCols.some((c) => c.column_name === /^[^[.]+/.exec(target)?.[0])) throw new Error(`없는 데이터 필드입니다: ${target}`)
+    if (purchaseChecks.some((c) => c.target === target && c.kind !== kind && c.product_id !== product)) throw new Error(`다른 상품이 이 데이터 필드를 다른 종류로 쓰고 있습니다: ${target}`)
+    const now = new Date().toISOString()
+    const old = purchaseChecks.find((c) => c.product_id === product)
+    purchaseChecks = [...purchaseChecks.filter((c) => c !== old), { product_id: product, target, kind, days: kind === 'period' ? days : null, created_at: old?.created_at ?? now, updated_at: now, updated_by: MOCK_EMAIL }]
+    return purchaseChecksView()
+  },
+  'cheats.deletePurchaseCheck': (_t, p) => {
+    purchaseChecks = purchaseChecks.filter((c) => c.product_id !== p['productId'])
+    return purchaseChecksView()
   },
   'reports.list': (_t, p) => {
     const status = String(p['status'] ?? 'open')

@@ -145,6 +145,11 @@ export const AI_ACTION_NOTES: Record<string, Record<string, string>> = {
     ...LIST_SORT,
     status: 'open(처리 대기)·resolved(처리 완료)·dismissed(기각)·all(전체). 생략하면 open',
   },
+  'cheats.list': {
+    status: 'open(확인 대기)·normal(정상)·confirmed(조작 확인)·all(전체). 생략하면 open',
+    kind: 'memory(기기에서 값이 바뀜)·value(다른 플레이어보다 지나치게 큰 값)·gain(하루에 지나치게 늘어남)·purchase(결제 기록과 안 맞음)·app(변조 앱). 생략하면 전체',
+    search: '닉네임 일부·유저 ID·계정 ID 앞부분',
+  },
   'reports.setStatus': {
     ids: '신고 id(uuid) 배열',
     status: 'open(처리 대기)·resolved(처리 완료)·dismissed(기각)',
