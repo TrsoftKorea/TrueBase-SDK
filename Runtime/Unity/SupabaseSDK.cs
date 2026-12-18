@@ -1047,7 +1047,8 @@ namespace TrueBase.Unity
             if (!string.IsNullOrWhiteSpace(s.RefreshToken))
             {
                 var refreshed = await Auth.RefreshSessionAsync(s.RefreshToken);
-                if (refreshed != null && refreshed.IsSuccess && refreshed.Data != null)
+                // 기다리는 사이 로그아웃됐거나 다른 계정으로 바뀌었으면 늦은 응답이 그 상태를 되돌리면 안 된다. 해제 자체는 이미 됐다.
+                if (refreshed != null && refreshed.IsSuccess && refreshed.Data != null && CurrentAccountId == s.User?.Id)
                 {
                     SetSession(refreshed.Data, SupabaseSessionChangeKind.RestoredOrRefreshed);
                     SaveSessionToStorage();
@@ -4589,7 +4590,8 @@ namespace TrueBase.Unity
         }
 
         /// <summary>
-        /// 세션을 설정합니다. <paramref name="kind"/>가 <see cref="SupabaseSessionChangeKind.NewSignIn"/>이면 서버에 새 세션 토큰을 등록합니다(중복 로그인 감지).
+        /// 세션을 설정합니다. 이 계정으로 새로 들어온 것이면(새 로그인, 저장된 로그인으로 복원) 서버에 새 세션 토큰을 등록해 다른 기기를 밀어냅니다.
+        /// 이미 들어와 있던 계정의 토큰 갱신이면 서버 토큰과 맞춰 보기만 합니다.
         /// </summary>
         public static void SetSession(SupabaseSession session, SupabaseSessionChangeKind kind)
         {
@@ -4610,6 +4612,20 @@ namespace TrueBase.Unity
             }
 
             var accountBefore = _currentSession?.User?.Id;
+
+            // 나중에 들어온 기기가 이긴다. 앱을 다시 켜 자동 로그인한 것도 들어온 것이다 — 맞춰 보기만 하면 꺼 둔 사이 다른 기기가
+            // 들어왔던 계정은 지금 들어온 이 기기가 밀려난다. 토큰 갱신까지 들어온 것으로 치면 밀려난 기기가 되밀므로 가른다.
+            var entered = session?.User != null && !string.IsNullOrWhiteSpace(session.User.Id)
+                && (kind == SupabaseSessionChangeKind.NewSignIn || accountBefore != session.User.Id);
+
+            // 곧 새 토큰을 등록한다. 그 전에 남아 있던 옛 토큰이 요청에 실리면, 그사이 다른 기기가 서버 토큰을 바꿔 놓은 경우
+            // 방금 들어온 이 기기가 중복 로그인으로 거절된다 — 등록이 끝날 때까지는 싣지 않게 세션을 바꾸기 전에 지운다.
+            if (entered)
+            {
+                PlayerPrefs.DeleteKey(SessionTokenPlayerPrefsKeyPrefix + session.User.Id);
+                PlayerPrefs.DeleteKey(SessionTokenPendingPlayerPrefsKeyPrefix + session.User.Id);
+            }
+
             _currentSession = session;
 
             // 로그인 전에 받아 둔 원격 설정은 테스트 플레이어 값·인증 필요 키가 빠진 값이다 — 저장된 로그인 복원(RestoredOrRefreshed)으로
@@ -4635,15 +4651,7 @@ namespace TrueBase.Unity
             if (kind == SupabaseSessionChangeKind.RestoredOrRefreshed && IsAnonymousSession(session))
                 _ = TryUpsertAnonymousRecoveryTokenAsync(session);
 
-            // 새 로그인은 곧 새 토큰을 등록한다. 그 전에 남아 있던 옛 토큰이 요청에 실리면, 그사이 다른 기기가 서버 토큰을 바꿔 놓은 경우
-            // 방금 로그인한 이 기기가 중복 로그인으로 거절된다 — 등록이 끝날 때까지는 싣지 않는다.
-            if (kind == SupabaseSessionChangeKind.NewSignIn)
-            {
-                PlayerPrefs.DeleteKey(SessionTokenPlayerPrefsKeyPrefix + session.User.Id);
-                PlayerPrefs.DeleteKey(SessionTokenPendingPlayerPrefsKeyPrefix + session.User.Id);
-            }
-
-            SupabaseDuplicateSessionCoordinator.ScheduleSyncAfterSessionChange(kind);
+            SupabaseDuplicateSessionCoordinator.ScheduleSyncAfterSessionChange(entered);
         }
 
         /// <summary>
@@ -4976,7 +4984,7 @@ namespace TrueBase.Unity
                 UserSaveStaticSyncRegistry.ResetAll();
 
             if (preserveSession && IsLoggedIn)
-                SupabaseDuplicateSessionCoordinator.ScheduleSyncAfterSessionChange(SupabaseSessionChangeKind.RestoredOrRefreshed);
+                SupabaseDuplicateSessionCoordinator.ScheduleSyncAfterSessionChange(entered: false);
         }
 
         /// <summary>GoogleLoginBridge가 씬에 없으면 생성합니다.</summary>
@@ -6479,6 +6487,10 @@ namespace TrueBase.Unity
                 Debug.LogWarning("[Supabase] Google 신규 유저: 닉네임 업데이트 후 세션 갱신 실패: " + (refr?.ErrorCode ?? "unknown"));
                 return;
             }
+
+            // 기다리는 사이 로그아웃됐거나 다른 계정으로 바뀌었다 — 늦은 응답이 그 상태를 되돌리면 안 된다.
+            if (CurrentAccountId != s.User.Id)
+                return;
 
             refr.Data.likely_brand_new_google_signup = false;
             SetSession(refr.Data, SupabaseSessionChangeKind.RestoredOrRefreshed);

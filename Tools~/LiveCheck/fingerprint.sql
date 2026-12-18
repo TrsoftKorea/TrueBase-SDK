@@ -56,6 +56,13 @@ union all
 select 'trigger', t.name || '.' || tg.tgname, t.name, md5(pg_get_triggerdef(tg.oid)), tg.tgenabled::text
   from tbl t join pg_trigger tg on tg.tgrelid = t.oid and not tg.tgisinternal
 union all
+-- 인증 스키마 표에 우리가 건 트리거(계정 분리·삭제 정리 등). 빠져도 오류가 안 나 여기서만 드러난다.
+select 'trigger', 'auth.' || c.relname || '.' || tg.tgname, 'auth.' || c.relname, md5(pg_get_triggerdef(tg.oid)), tg.tgenabled::text
+  from pg_trigger tg
+  join pg_class c on c.oid = tg.tgrelid and c.relnamespace = 'auth'::regnamespace
+  join fn on fn.foid = tg.tgfoid
+ where not tg.tgisinternal
+union all
 select 'view', name, name, md5(pg_get_viewdef(oid)), '' from tbl where relkind in ('v', 'm')
 union all
 select 'cron', j.jobname, j.jobname, md5(j.schedule || '|' || regexp_replace(j.command, '\s+', ' ', 'g')), j.active::text

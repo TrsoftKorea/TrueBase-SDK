@@ -153,7 +153,7 @@ namespace TrueBase.Core.Data
             if (!grew) RemoveRange(keep, Count - keep);
         }
 
-        // 기존 행은 없는 열(뒤쪽 슬롯)만 fallback 행에서 이어 붙이고, 서버에 없는 행은 통째로 추가한다.
+        // 서버에 없는 행은 기본값 행을 만들어 같은 방법으로 채운다 — 행을 그대로 붙이면 비어 있는 자리가 null 로 남는다.
         void IAutoDefaultable.FillMissingFrom(object other)
         {
             if (!(other is AutoList2D<T> o)) return;
@@ -162,11 +162,15 @@ namespace TrueBase.Core.Data
             {
                 var oRow = o.RawRowOrNull(i);
                 if (oRow == null) continue;
-                if (base[i] != null) ((IAutoDefaultable)base[i]).FillMissingFrom(oRow);
-                else                 base[i] = oRow;
+                if (base[i] == null) base[i] = CreateDefaultRow();
+                ((IAutoDefaultable)base[i]).FillMissingFrom(oRow);
             }
             for (int i = Count; i < o.Count; i++)
-                Add(o.RawRowOrNull(i));
+            {
+                var row = CreateDefaultRow();
+                ((IAutoDefaultable)row).FillMissingFrom(o.RawRowOrNull(i));
+                Add(row);
+            }
         }
     }
 

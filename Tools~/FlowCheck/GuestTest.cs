@@ -23,6 +23,8 @@ public sealed class GHttp : ISupabaseHttpClient
     {
         Log.Add(m + " " + url); await Task.Yield();
         var j = string.IsNullOrEmpty(body) || body[0] != '{' ? new JObject() : JObject.Parse(body);
+        // 실제 서버의 요청 앞 검사처럼, 실려 온 기기 표시가 지금 기기와 다르면 거절한다.
+        if (url.Contains("/rest/v1/") && !url.Contains("/user_sessions") && !url.Contains("/rpc/ts_session_heartbeat") && !url.Contains("/rpc/ts_mark_purchase_granted") && h != null && h.TryGetValue("x-session-token", out var dev) && Rows.TryGetValue(h["Authorization"].Replace("Bearer at-", ""), out var now) && now != dev) return SupabaseHttpResponse.Fail(409, "{\"code\":\"duplicate_login_detected\",\"message\":\"duplicate_login_detected\"}", "409");
         if (url.EndsWith("/auth/v1/signup")) { var a = "guest" + (char)('A' + Guests++); Anon[a] = true; return Ok(Session(a)); }
         if (url.Contains("grant_type=refresh_token"))
         {
@@ -30,6 +32,8 @@ public sealed class GHttp : ISupabaseHttpClient
             var rt = (string)j["refresh_token"]; if (!Tokens.TryGetValue(rt, out var a)) return new SupabaseHttpResponse(false, 400, "{\"error_code\":\"refresh_token_not_found\",\"msg\":\"Invalid Refresh Token: Refresh Token Not Found\"}", "Invalid Refresh Token: Refresh Token Not Found");
             if (Banned.Contains(a)) return new SupabaseHttpResponse(false, 403, "{\"error_code\":\"user_banned\",\"msg\":\"User is banned\"}", "user_banned"); Tokens.Remove(rt); var s = Session(a); if (HoldRefresh != null) await HoldRefresh.Task; AccessDead = false; return Ok(s);
         }
+        if (m == "GET" && url.EndsWith("/auth/v1/user")) return Ok("{\"identities\":[{\"provider\":\"google\",\"identity_id\":\"ig\"},{\"provider\":\"apple\",\"identity_id\":\"ia\"}]}");
+        if (m == "DELETE" && url.Contains("/auth/v1/user/identities/")) return Ok("{}");
         if (url.Contains("grant_type=id_token"))
         {
             var p = (string)j["provider"];
@@ -65,13 +69,13 @@ public static class GuestTest
     static void Fresh()
     {
         Set("_currentSession", null); foreach (var k in new[] { "LastSignInMethodKey", "AccountIdPlayerPrefsKey", "GuestAccountIdPlayerPrefsKey", "KeepAnonymousRecoveryNoteKey", "RefreshTokenKey", "LastAccessTokenKey", "AutoLoginBlockedKey" }) if (Sdk.GetField(k, F) is FieldInfo key) PlayerPrefs.DeleteKey((string)key.GetValue(null));
-        H = new GHttp(); var bt = Asm.GetType("TrueBase.Unity.Config.SupabaseUnityBootstrap"); var boot = Activator.CreateInstance(bt, true);
+        H = new GHttp(); var net = Activator.CreateInstance(Asm.GetType("TrueBase.Unity.SessionTokenHttpClient"), H, "user_sessions", "1.0", null); var bt = Asm.GetType("TrueBase.Unity.Config.SupabaseUnityBootstrap"); var boot = Activator.CreateInstance(bt, true);
         var json = Activator.CreateInstance(Asm.GetTypes().First(t => t.Name == "UnitySupabaseJsonSerializer"), true);
-        bt.GetProperty("AuthService").SetValue(boot, Activator.CreateInstance(typeof(SupabaseAuthService), "http://x", "k", H, json));
-        bt.GetProperty("AnonymousRecoveryService").SetValue(boot, Activator.CreateInstance(typeof(SupabaseAnonymousRecoveryService), "http://x", "k", H, json));
-        bt.GetProperty("PublicProfileService").SetValue(boot, new SupabasePublicProfileService("http://x", "k", H, (TrueBase.ISupabaseJsonSerializer)json, "user_profiles", defaultServerCode: "GLOBAL"));
-        bt.GetProperty("UserSessionService").SetValue(boot, new SupabaseUserSessionService("http://x", "k", H, (TrueBase.ISupabaseJsonSerializer)json));
-        bt.GetProperty("EdgeFunctionsService").SetValue(boot, new SupabaseEdgeFunctionsService("http://x", "k", H, (TrueBase.ISupabaseJsonSerializer)json));
+        bt.GetProperty("AuthService").SetValue(boot, Activator.CreateInstance(typeof(SupabaseAuthService), "http://x", "k", net, json));
+        bt.GetProperty("AnonymousRecoveryService").SetValue(boot, Activator.CreateInstance(typeof(SupabaseAnonymousRecoveryService), "http://x", "k", net, json));
+        bt.GetProperty("PublicProfileService").SetValue(boot, new SupabasePublicProfileService("http://x", "k", (ISupabaseHttpClient)net, (TrueBase.ISupabaseJsonSerializer)json, "user_profiles", defaultServerCode: "GLOBAL"));
+        bt.GetProperty("UserSessionService").SetValue(boot, new SupabaseUserSessionService("http://x", "k", (ISupabaseHttpClient)net, (TrueBase.ISupabaseJsonSerializer)json));
+        bt.GetProperty("EdgeFunctionsService").SetValue(boot, new SupabaseEdgeFunctionsService("http://x", "k", (ISupabaseHttpClient)net, (TrueBase.ISupabaseJsonSerializer)json));
         Set("_bootstrap", boot); Sdk.GetMethod("ClearStoredWithdrawalCancelToken", F).Invoke(null, null); Sdk.GetMethod("ClearStoredWithdrawalGateStatus", F).Invoke(null, null);
     }
     static async Task<string> Guest() { var r = await Supabase.SignInAnonymouslyAsync(); _last = r.Reason; if (!r.IsSuccess) Debug.Log("[게스트시험]   게스트 로그인 실패 " + r.ErrorCode); return string.IsNullOrEmpty(Supabase.UserId) ? "실패:" + r.ErrorCode : Supabase.UserId; }
@@ -82,6 +86,8 @@ public static class GuestTest
     static void Unregister(string key) { var e = (System.Collections.IDictionary)Asm.GetType("TrueBase.Unity.UserSaveStaticSyncRegistry").GetField("Entries", F).GetValue(null); e.Remove(key); }
     static async Task WaitUntil(Func<bool> ok, string what) { for (var i = 0; i < 200 && !ok(); i++) await Task.Delay(10); Check(ok(), "대조: " + what); }
     static SupabaseReason _last; static bool Failed(string got, SupabaseReason why) => !Supabase.IsLoggedIn && got.StartsWith("실패:") && _last == why;
+    // 앱을 껐다 켠 것 — 기기에 저장된 값은 그대로, 메모리의 로그인만 사라진다
+    static void CloseApp() { Asm.GetType("TrueBase.Unity.SupabaseDuplicateSessionCoordinator").GetMethod("StopPolling", F).Invoke(null, null); Set("_currentSession", null); }
     static async Task Out() { await Supabase.SignOutFullyAsync(); Check(!Supabase.IsLoggedIn, "대조: 로그아웃"); }
     public static async void Run() { _fail = 0; try { await All(); } catch (Exception e) { _fail++; Debug.LogException(e); } Fresh(); Debug.Log($"[게스트시험] 끝 — 실패 {_fail}"); }
     static async Task All()
@@ -161,6 +167,34 @@ public static class GuestTest
         // 로그아웃의 기기 표시 지우기가 다시 로그인한 뒤에 도착
         Fresh(); await Social("google"); await WaitUntil(() => H.Rows.ContainsKey("google"), "19 기기 표시가 등록됨"); H.Log.Clear(); H.HoldRowDelete = new TaskCompletionSource<bool>(); await Out(); await WaitUntil(() => H.Log.Any(l => l.StartsWith("DELETE") && l.Contains("user_sessions")), "19 로그아웃 정리 요청이 나감"); await Social("google"); await Task.Delay(300); H.HoldRowDelete.SetResult(true); H.HoldRowDelete = null; await Task.Delay(200); Check(H.Rows.ContainsKey("google"), "19 늦은 로그아웃 정리가 새 로그인의 기기 표시를 지우지 않음");
         await Out(); await Task.Delay(200); Check(!H.Rows.ContainsKey("google"), "19 로그아웃하면 기기 표시가 지워짐");
+
+        // 나중에 들어온 기기가 이긴다 — 이 기기를 꺼 둔 사이 다른 기기가 들어왔어도, 이 기기를 다시 켜 들어오면 다른 기기가 밀려난다
+        var kicked = 0; Action onKick = () => kicked++; Supabase.OnDuplicateLoginDetected += onKick;
+        try
+        {
+            Fresh(); await Social("google"); await WaitUntil(() => H.Rows.ContainsKey("google"), "20 기기 표시가 등록됨"); await Task.Delay(100); CloseApp(); H.Rows["google"] = "other"; kicked = 0;
+            var auto = await Supabase.TriggerAutoLoginAsync(); await Task.Delay(500); Check(auto.IsSuccess && Supabase.UserId == "google" && kicked == 0 && H.Rows["google"] != "other", "20 다른 기기가 쓰던 계정에 자동 로그인 → 이 기기가 들어옴 " + auto.ErrorCode + " 밀림 " + kicked);
+            await Task.Delay(300); CloseApp(); auto = await Supabase.TriggerAutoLoginAsync(); await Task.Delay(500); Check(auto.IsSuccess && kicked == 0 && Supabase.IsLoggedIn, "20 그 뒤 껐다 켜도 그대로 들어옴 " + auto.ErrorCode);
+
+            Fresh(); x = await Guest(); await WaitUntil(() => H.Rows.ContainsKey(x), "21 기기 표시가 등록됨"); await Task.Delay(100); CloseApp(); H.Rows[x] = "other"; kicked = 0;
+            y = await Guest(); await Task.Delay(500); Check(x == y && kicked == 0 && Supabase.IsLoggedIn && H.Rows[x] != "other", "21 게스트로 다시 들어와도 같음 " + y + " 밀림 " + kicked);
+
+            // 켜 둔 채로 다른 기기가 들어오면 이 기기가 밀려난다 — 토큰 갱신은 새로 들어온 것이 아니다
+            Fresh(); await Social("google"); await WaitUntil(() => H.Rows.ContainsKey("google"), "22 기기 표시가 등록됨"); await Task.Delay(100); H.Rows["google"] = "other"; kicked = 0; Supabase_Session().expires_at = 1;
+            await (Task<string>)Sdk.GetMethod("RefreshIfNearExpiryAsync", F).Invoke(null, null); await Task.Delay(500); Check(kicked == 1 && !Supabase.IsLoggedIn && H.Rows["google"] == "other", "22 쓰는 중에 다른 기기가 들어오면 밀려남 " + kicked);
+            auto = await Supabase.TriggerAutoLoginAsync(); Check(auto.Reason == SupabaseReason.AutoLoginNoToken, "22 밀려난 기기는 자동 로그인으로 되밀지 않음 " + auto.ErrorCode);
+
+            // 연동 해제를 기다리는 사이 밀려났으면 늦은 응답이 로그인을 되살려 상대를 되밀지 않는다
+            foreach (var pushed in new[] { false, true })
+            {
+                Fresh(); await Social("google"); await WaitUntil(() => H.Rows.ContainsKey("google"), $"23 기기 표시가 등록됨 {pushed}"); await Task.Delay(100); H.Log.Clear(); H.HoldRefresh = new TaskCompletionSource<bool>();
+                var un = (Task<SupabaseResult<bool>>)Sdk.GetMethod("UnlinkProviderAsync", F).Invoke(null, new object[] { "apple" }); await WaitUntil(() => H.Log.Any(q => q.Contains("grant_type=refresh_token")), $"23 해제 뒤 갱신 요청이 나감 {pushed}");
+                if (pushed) { H.Rows["google"] = "other"; Sdk.GetMethod("RaiseDuplicateLoginDetected", F).Invoke(null, null); }
+                H.HoldRefresh.SetResult(true); H.HoldRefresh = null; var ur = await un; await Task.Delay(500);
+                Check(ur.IsSuccess && Supabase.IsLoggedIn == !pushed && (H.Rows["google"] == "other") == pushed, pushed ? "23 해제하는 사이 밀려난 기기가 되살아나지 않음" : "23 대조: 해제 뒤 로그인이 이어짐");
+            }
+        }
+        finally { Supabase.OnDuplicateLoginDetected -= onKick; }
         
     }
 }

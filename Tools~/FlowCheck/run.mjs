@@ -12,7 +12,7 @@ const AGENT = path.join(HOST, 'Logs/Agent')
 const DEST = path.join(HOST, 'Assets/_FlowCheck')
 // min = 통과 줄의 최소 수 — 시험이 조용히 건너뛰면 걸린다. 시험을 더하면 올린다.
 // 이름 = 정적 클래스 이름 = 파일 이름. 시험은 "[꼬리표] 통과|실패 …" 를 찍고 "[꼬리표] 끝 — 실패 N" 으로 끝난다.
-const TESTS = [{ name: 'GuestTest', tag: '게스트시험', wait: 30, min: 66 }, { name: 'SaveMixTest', tag: '섞임시험', wait: 10, min: 26 }]
+const TESTS = [{ name: 'GuestTest', tag: '게스트시험', wait: 45, min: 80 }, { name: 'SaveMixTest', tag: '섞임시험', wait: 10, min: 30 }]
 
 const stop = (why) => { console.error('오류: ' + why); process.exit(2) }
 

@@ -30,6 +30,7 @@ public sealed class MixSave : StaticUserSave<MixSave.Row>
         [DataColumn("plain")] internal List<int> plain = new List<int>();
         [DataColumn("info")] internal MixStage info;
         [DataColumn("slots"), AutoDefault(-1, "빈칸")] internal AutoList<MixStage> slots = new AutoList<MixStage>();
+        [DataColumn("cells"), AutoDefault(-1, "빈칸")] internal AutoList2D<MixStage> cells = new AutoList2D<MixStage>();
         [DataColumn("updated_at")] internal string updated_at;
     }
     public Row R => Current;
@@ -37,7 +38,7 @@ public sealed class MixSave : StaticUserSave<MixSave.Row>
 public sealed class MixHttp : ISupabaseHttpClient
 {
     public string Acc; public readonly Dictionary<string, JObject> Rows = new Dictionary<string, JObject>();
-    public static JObject Blank() => JObject.Parse("{\"level\":0,\"nick\":null,\"items\":null,\"bag\":null,\"stages\":null,\"grid\":null,\"deep\":null,\"plain\":null,\"info\":null,\"slots\":null,\"updated_at\":\"2026-12-16T00:00:00+00:00\"}");
+    public static JObject Blank() => JObject.Parse("{\"level\":0,\"nick\":null,\"items\":null,\"bag\":null,\"stages\":null,\"grid\":null,\"deep\":null,\"plain\":null,\"info\":null,\"slots\":null,\"cells\":null,\"updated_at\":\"2026-12-16T00:00:00+00:00\"}");
     public async Task<SupabaseHttpResponse> SendAsync(string method, string url, string body, Dictionary<string, string> h)
     {
         await Task.Yield();
@@ -102,7 +103,7 @@ public static class SaveMixTest
         Check(R.items.Count == 5 && R.items[4] == 44 && R.items[1] == 61 && R.bag["start"] == 3 && R.stages[2]?.tag == "init" && R.stages[0]?.hp == 51 && R.grid[2, 1] == 9 && R.deep["n", "m"] == 2 && R.info?.tag == "init" && (int)H.Rows["B"]["items"][4] == 44, "5 병행: 로드 전 초기값은 B 에도 적용·저장");
         Check(R.items[0] == 0 && R.items[2] == 0 && !R.bag.ContainsKey("gold") && R.stages[1] == null && R.grid[0, 0] == 0 && !R.deep.ContainsKey("x") && R.nick == null && (R.plain == null || R.plain.Count == 0), "5 그때도 A 값은 안 섞임");
 
-        Restart(); In("A"); await Sync(); ((IUserSaveProbe)null)?.X(); AddGrant("items[0]", 10); AddGrant("bag.gold", 10); Check(R.items[0] == 15, "6 대조: 우편 지급 반영"); await Load(); Out(); In("B"); await Sync(); await Load(); Check(Clean("B"), "6 로드 전에 받은 우편 지급분이 B 에 안 섞임");
+        Restart(); In("A"); await Sync(); AddGrant("items[0]", 10); AddGrant("bag.gold", 10); Check(R.items[0] == 15, "6 대조: 우편 지급 반영"); await Load(); Out(); In("B"); await Sync(); await Load(); Check(Clean("B"), "6 로드 전에 받은 우편 지급분이 B 에 안 섞임");
 
         Restart(); R.items[2] = 33; R.bag["start"] = 3; In("B"); await Sync(); await Load(); Check(R.items[2] == 33 && R.bag["start"] == 3, "7 병행: 로그인 전에 넣은 초기값도 새 계정에 적용 " + J(R.items));
         Out(); In("C"); await Sync(); await Load(); Check(R.items[2] == 33 && R.bag["start"] == 3, "7 다음 계정에도 적용");
@@ -120,9 +121,15 @@ public static class SaveMixTest
         Restart(); In("A"); await Sync(); R.plain.Add(1); await Load(); Check(J(R.plain) == "[8,8]", "대조: 서버에 값이 있으면 서버 값 " + J(R.plain)); Out(); In("B"); await Sync(); await Load(); Check(Clean("B"), "14 A 의 서버 값이 든 일반 리스트를 로드 전에 고쳐도 B 에 안 섞임");
         Restart(); R.plain.Add(7); R.info = new MixStage(1, "init"); In("A"); await Sync(); Out(); In("B"); await Sync(); await Load(); Check(J(R.plain) == "[7]" && R.info?.tag == "init", "15 로그인 전 초기값은 로드 전에 로그아웃해도 다음 계정에 적용 " + J(R.plain)); Out(); In("C"); await Sync(); await Load(); Check(J(R.plain) == "[7]" && R.info?.tag == "init", "15 그다음 계정에도 적용 " + J(R.plain));
         Restart(); R.slots[1] = new MixStage(7, "init"); In("A"); await Sync(); R.slots[3] = new MixStage(9, "init"); await Load(); Out(); In("B"); await Sync(); await Load(); Check(R.slots[1]?.hp == 7 && R.slots[3]?.hp == 9 && R.slots[0]?.hp == -1 && R.slots[2]?.hp == -1, "16 초기값을 두 번에 나눠 넣어도 앞의 것이 남고 빈자리는 기본값 " + J(R.slots));
+        foreach (var empty in new[] { "null", "[]" })
+        {
+            Restart(); H.Rows["A"]["cells"] = JArray.Parse("[[{\"hp\":6,\"tag\":\"a\"},{\"hp\":6,\"tag\":\"a\"}]]"); H.Rows["B"] = MixHttp.Blank(); H.Rows["B"]["slots"] = JToken.Parse(empty); H.Rows["B"]["cells"] = JToken.Parse(empty);
+            In("A"); await Sync(); R.slots[3] = new MixStage(9, "init"); R.cells[0, 3] = new MixStage(9, "init"); await Load(); Out(); In("B"); await Sync(); await Load();
+            Check(R.slots.Count == 4 && R.slots.All(x => x != null) && R.slots[0].hp == -1 && R.slots[3].hp == 9, "17 서버 값 " + empty + ": 앞 계정 값이 있던 자리는 null 이 아니라 기본값 " + J(R.slots));
+            Check(R.cells.Row(0).Count == 4 && R.cells.Row(0).All(x => x != null) && R.cells[0, 0].hp == -1 && R.cells[0, 3].hp == 9, "17 서버 값 " + empty + ": 2차원도 같음 " + J(R.cells));
+        }
         Restart(); Out();
     }
-    interface IUserSaveProbe { void X(); }
     static void AddGrant(string key, long n)
     {
         var i = Asm.GetType("TrueBase.Unity.IUserSaveOperations"); var mark = i.GetMethod("BeginServerAdd").Invoke(MixSave.Instance, null); i.GetMethod("ApplyServerAdd").Invoke(MixSave.Instance, new[] { key, n, mark });

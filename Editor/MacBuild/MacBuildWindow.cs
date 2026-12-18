@@ -107,14 +107,14 @@ namespace TrueBase.Editor.MacBuild
             if (_checking)
                 title += "  확인 중…";
             else if (_checkOk)
-                title += "  연결됨";
+                title += string.IsNullOrEmpty(_fetchError) ? "  연결됨" : "  연결됨, 지난번에 받은 값";
             _showMac = EditorGUILayout.Foldout(_showMac, title, true);
             if (!_showMac)
                 return;
 
             using (new EditorGUI.IndentLevelScope())
             {
-                if (_fetchError != null)
+                if (!string.IsNullOrEmpty(_fetchError))
                     GeneratorEditorCommon.DrawConnectionSetup(MacBuildRemote.Settings, needsSecret: true);
 
                 if (MacBuildSettings.IsConfigured)

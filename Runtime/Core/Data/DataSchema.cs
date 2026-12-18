@@ -435,10 +435,11 @@ namespace TrueBase.Core.Data
 
                 // Auto* 컬렉션(AutoList·AutoDict·2D): 서버 데이터는 유지하고 fallback으로 "빈 슬롯·키"만 채운다.
                 // 빈 = 서버에 슬롯/키가 없거나 값이 기본값. 게임 업데이트로 커지거나 키가 추가돼도 기존(비기본) 값 보존.
-                if (serverVal is IAutoDefaultable && fallbackVal is IAutoDefaultable)
+                // 서버에 값이 없어도(SQL NULL) 같은 길로 채운다 — 초기값에 비어 있는 자리(null)가 기본값으로 바뀌는 곳이 여기뿐이다.
+                if (fallbackVal is IAutoDefaultable && (serverVal == null || serverVal is IAutoDefaultable))
                 {
                     // dst가 서버 row·fallback 스냅샷과 참조를 공유하지 않도록 둘 다 복제.
-                    var mergedClone = (IAutoDefaultable)DeepCloneIfReference(serverVal);
+                    var mergedClone = (IAutoDefaultable)(serverVal != null ? DeepCloneIfReference(serverVal) : Activator.CreateInstance(fallbackVal.GetType()));
                     var fbClone     = (IAutoDefaultable)DeepCloneIfReference(fallbackVal);
                     // JSON 복제로 소실된 기본값 레시피를 [AutoDefault]에서 복원 — FillMissingFrom이 "서버값=기본값"을 판정하는 데 필요.
                     var autoDef = m.GetCustomAttribute<AutoDefaultAttribute>();

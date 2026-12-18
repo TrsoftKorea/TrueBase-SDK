@@ -4,7 +4,7 @@
 event Action Supabase.OnDuplicateLoginDetected
 ```
 
-다른 기기에서 같은 계정으로 로그인되면 발행됩니다. 앱 생명주기 전체를 관리하는 Manager에서 한 번만 등록하세요.
+다른 기기가 같은 계정으로 들어오면 발행됩니다. 나중에 들어온 기기가 계속 쓰고, 먼저 쓰던 기기가 이 알림을 받습니다. 앱 생명주기 전체를 관리하는 Manager에서 한 번만 등록하세요.
 
 ```csharp
 void Awake()     => Supabase.OnDuplicateLoginDetected += OnDuplicateLogin;
@@ -40,6 +40,12 @@ public async void OnOpenMailbox()
 }
 ```
 
+::: info 들어온 것으로 치는 때
+로그인 버튼으로 로그인할 때와 앱을 다시 켜 [자동 로그인](/guide/auth/auto-login)할 때입니다. 앱을 잠깐 내렸다가 돌아온 것은 들어온 것으로 치지 않습니다. 그사이 다른 기기가 들어왔으면 돌아온 기기가 알림을 받습니다.
+
+알림을 받은 기기는 저장된 로그인이 지워져, 다음 실행에서 자동 로그인하지 않고 로그인 화면으로 갑니다.
+:::
+
 ::: info 감지 시점
 데이터를 읽거나 쓸 때마다 서버가 지금 로그인한 기기의 요청인지 확인합니다. 아무것도 하지 않는 동안에도 60초마다, 그리고 앱으로 돌아올 때 확인합니다.
 
@@ -47,5 +53,5 @@ public async void OnOpenMailbox()
 :::
 
 ::: info 감지된 뒤의 호출
-다른 기기에서 로그인한 뒤에 데이터를 읽거나 쓰면 서버가 거절해 `SupabaseReason.DuplicateLogin`으로 실패하고 `OnDuplicateLoginDetected`가 발행됩니다. 세이브 저장·우편 받기 같은 쓰기뿐 아니라 우편 목록·순위 같은 조회도 같습니다. 자동 로그인으로 되살린 계정이 이미 다른 기기에서 쓰이고 있으면 로그인도 같은 사유로 실패합니다.
+다른 기기에서 로그인한 뒤에 데이터를 읽거나 쓰면 서버가 거절해 `SupabaseReason.DuplicateLogin`으로 실패하고 `OnDuplicateLoginDetected`가 발행됩니다. 세이브 저장·우편 받기 같은 쓰기뿐 아니라 우편 목록·순위 같은 조회도 같습니다.
 :::

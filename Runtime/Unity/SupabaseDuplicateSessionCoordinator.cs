@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using TrueBase.Core.Auth;
 using TrueBase.Core.Common;
 using TrueBase.Core.Data;
 using TrueBase.Core.Http;
@@ -228,18 +227,19 @@ namespace TrueBase.Unity
         /// 세션 변경 후 서버 <c>session_token</c>과 로컬 값을 동기화하는 루틴을 시작합니다.
         /// 진행 중이던 동기화·폴링은 중지되고 새로 시작합니다.
         /// </summary>
-        /// <param name="kind"><c>NewSignIn</c>이면 새 토큰을 발급해 무조건 덮어쓰고, 그 외(복원·갱신)에는 서버·로컬 토큰을 대조해 불일치 시 중복 로그인으로 처리합니다.</param>
-        internal static void ScheduleSyncAfterSessionChange(SupabaseSessionChangeKind kind)
+        /// <param name="entered">이 계정으로 새로 들어왔으면(새 로그인·자동 로그인) true — 새 토큰을 발급해 무조건 덮어씁니다.
+        /// 들어와 있던 계정의 토큰 갱신이면 false — 서버·로컬 토큰을 대조해 불일치 시 중복 로그인으로 처리합니다.</param>
+        internal static void ScheduleSyncAfterSessionChange(bool entered)
         {
             EnsureExists();
             if (_instance._syncRoutine != null)
                 _instance.StopCoroutine(_instance._syncRoutine);
 
             StopPolling();
-            _instance._syncRoutine = _instance.StartCoroutine(_instance.RunSyncAfterChangeRoutine(kind));
+            _instance._syncRoutine = _instance.StartCoroutine(_instance.RunSyncAfterChangeRoutine(entered));
         }
 
-        private IEnumerator RunSyncAfterChangeRoutine(SupabaseSessionChangeKind kind)
+        private IEnumerator RunSyncAfterChangeRoutine(bool entered)
         {
             try
             {
@@ -255,7 +255,7 @@ namespace TrueBase.Unity
                 if (string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(accessToken))
                     yield break;
 
-                if (kind == SupabaseSessionChangeKind.NewSignIn)
+                if (entered)
                 {
                     // 등록이 실패해도 접속 신호는 시작한다 — 신호·쓰기 전 확인이 같은 대기 토큰으로 다시 등록한다.
                     var reg = RegisterPendingTokenAsync(svc, accessToken, accountId);
@@ -264,20 +264,26 @@ namespace TrueBase.Unity
                     yield break;
                 }
 
+                var localKey = SupabaseSDK.SessionTokenPlayerPrefsKeyPrefix + accountId;
+                var localBefore = PlayerPrefs.GetString(localKey, "");
+
                 var getTask = svc.GetSessionTokenAsync(accessToken, accountId);
                 yield return new WaitUntil(() => getTask.IsCompleted);
-
-                var serverResult = getTask.Result;
-                if (serverResult == null || !serverResult.IsSuccess)
-                    yield break;
 
                 if (SupabaseSDK.Session?.User?.Id != accountId)
                     yield break;
 
-                var serverToken = serverResult.Data;
-
-                var localKey = SupabaseSDK.SessionTokenPlayerPrefsKeyPrefix + accountId;
+                var serverResult = getTask.Result;
                 var localToken = PlayerPrefs.GetString(localKey, "");
+
+                // 조회에 실패했거나, 묻는 사이 이 기기의 등록이 끝나 응답이 그 전 값일 수 있으면 판정하지 않는다 — 접속 신호가 이어서 맞춰 본다.
+                if (serverResult == null || !serverResult.IsSuccess || localToken != localBefore)
+                {
+                    StartPollingIfNeeded(accountId);
+                    yield break;
+                }
+
+                var serverToken = serverResult.Data;
 
                 if (string.IsNullOrWhiteSpace(localToken))
                 {
