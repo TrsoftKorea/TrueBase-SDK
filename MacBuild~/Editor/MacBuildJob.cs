@@ -18,7 +18,6 @@ namespace TrueBase.Editor.MacBuild
         public MacBuildStore Store;
         public MacBuildFormat Format;
         public bool Upload;
-        public int? BuildNumber;
     }
 
     /// <summary>
@@ -252,8 +251,6 @@ namespace TrueBase.Editor.MacBuild
             }
             if (options.Upload)
                 args.Append(" --upload");
-            if (options.BuildNumber.HasValue)
-                args.Append(" --build ").Append(options.BuildNumber.Value);
 
             // tty 없이 돌린다. 맥 도구가 입력을 기다리면 멈추지 않고 실패로 끝나게.
             // 대신 연결을 끊어도 맥 쪽은 계속 돌므로, 프로세스 묶음 번호를 남겨 취소할 때 따로 끈다.

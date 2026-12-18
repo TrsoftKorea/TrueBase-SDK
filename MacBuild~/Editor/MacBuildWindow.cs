@@ -20,7 +20,6 @@ namespace TrueBase.Editor.MacBuild
         private static readonly string[] FormatNames = { "aab", "apk" };
 
         private bool _showMac;
-        private string _buildNumber = "";
         // 다시 컴파일해도 확인 결과를 지킨다. 확인 중 표시는 컴파일로 확인이 끊기면 남지 않아야 한다.
         [SerializeField] private string _fetchError;
         [SerializeField] private string _checkMessage;
@@ -235,9 +234,6 @@ namespace TrueBase.Editor.MacBuild
             }
             if (!uploadable)
                 Hint("파일만 만듭니다");
-
-            _buildNumber = EditorGUILayout.TextField("빌드 번호", _buildNumber);
-            Hint("비우면 스토어의 마지막 번호 + 1");
         }
 
         private void DrawRun(MacBuildJob job, bool running)
@@ -287,18 +283,6 @@ namespace TrueBase.Editor.MacBuild
 
         private void TryStartBuild()
         {
-            int? number = null;
-            var text = _buildNumber.Trim();
-            if (text.Length > 0)
-            {
-                if (!int.TryParse(text, out var parsed) || parsed <= 0)
-                {
-                    EditorUtility.DisplayDialog("맥에서 빌드", "빌드 번호는 1 이상의 숫자로 넣으세요.", "확인");
-                    return;
-                }
-                number = parsed;
-            }
-
             if (!MacBuildSettings.IsConfigured)
             {
                 _showMac = true;
@@ -316,14 +300,10 @@ namespace TrueBase.Editor.MacBuild
                 Store = store,
                 Format = format,
                 Upload = uploadable && MacBuildSettings.Upload,
-                BuildNumber = number,
             };
 
             if (MacBuildJob.Start(options))
-            {
-                _buildNumber = "";
                 _follow = true;
-            }
         }
 
         private void DrawLog(MacBuildJob job)
