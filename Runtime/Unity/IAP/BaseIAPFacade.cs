@@ -168,6 +168,7 @@ namespace TrueBase.Unity
                 return false;
             }
 
+            PurchaseOwners.Started(productId, SupabaseSDK.CurrentAccountId);
             _storeController.PurchaseProduct(productId);
             return true;
         }
@@ -233,6 +234,9 @@ namespace TrueBase.Unity
 
         /// <summary>로그 접두사. 서브클래스에서 재정의하세요.</summary>
         protected virtual string LogTag => "[Supabase.IAP]";
+
+        // 서버(Google Play 결제 확인)가 같은 경우에 돌려주는 사유와 같은 글자 — 게임이 한 가지로 가른다.
+        private const string OwnedByOtherAccount = "purchase_owned_by_other_account";
 
         /// <summary>
         /// 스토어 연결 직후 호출됩니다. Google Play 파사드는 이 시점에 현재 계정을
@@ -316,6 +320,23 @@ namespace TrueBase.Unity
             try   { productId = pendingOrder?.CartOrdered?.Items()?[0]?.Product?.definition?.id; }
             catch { productId = null; }
 
+            string orderId;
+            try   { orderId = pendingOrder?.Info?.TransactionID; }
+            catch { orderId = null; }
+
+            // 다른 계정이 이 기기에서 시작한 결제면 지급하지 않고 대기로 남긴다. 원래 계정이 로그인하면 그때 지급된다.
+            var current = SupabaseSDK.CurrentAccountId;
+            if (!string.IsNullOrEmpty(current) && !string.IsNullOrEmpty(productId))
+            {
+                var owner = PurchaseOwners.OwnerOf(orderId, productId, current);
+                if (owner != null && owner != current)
+                {
+                    Debug.LogWarning($"{LogTag} 다른 계정이 시작한 결제라 지급하지 않고 남겨 둡니다. 그 계정이 로그인하면 지급됩니다. product={productId}");
+                    Raise(OnPurchaseEnded, IAPPurchaseEndInfo.Of(productId, IAPPurchaseStatus.Rejected, OwnedByOtherAccount));
+                    return;
+                }
+            }
+
             IAPPurchaseEndInfo end;
             try
             {
@@ -343,6 +364,8 @@ namespace TrueBase.Unity
                 Debug.LogError($"{LogTag} 결제 처리 중 예외: {e.Message}, product={productId}");
                 end = IAPPurchaseEndInfo.Of(productId, IAPPurchaseStatus.VerifyFailed, e.Message);
             }
+            if (end.Status == IAPPurchaseStatus.Granted)
+                PurchaseOwners.Finished(orderId);
             Raise(OnPurchaseEnded, end);
         }
 
@@ -396,6 +419,7 @@ namespace TrueBase.Unity
             string productId;
             try   { productId = order.CartOrdered.Items()[0].Product.definition.id; }
             catch { productId = "unknown"; }
+            PurchaseOwners.Failed(productId, SupabaseSDK.CurrentAccountId);
             var info = new IAPPurchaseFailedInfo { ProductId = productId, FailureReason = order.ToString() };
             Debug.LogWarning($"{LogTag} 구매 실패: product={info.ProductId}, reason={info.FailureReason}");
             Raise(OnPurchaseFailed, info);

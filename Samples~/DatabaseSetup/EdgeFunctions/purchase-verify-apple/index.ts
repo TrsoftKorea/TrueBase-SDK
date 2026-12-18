@@ -457,7 +457,8 @@ Deno.serve(async (req) => {
   // 감사 모드 — 구글의 obfuscatedExternalAccountId와 같은 목적(결제 시점 계정과 검증 시점 계정 대조)
   // 이지만, StoreKit 2의 SetAppAccountToken이 구매마다 값을 제대로 갱신하는지 아직 확인 전이라
   // (새 구매마다 갱신 안 되고 첫 거래 값을 계속 돌려주는 사례가 보고돼 있음) 거부하지 않고 로그만
-  // 남긴다. 샌드박스 테스트로 신뢰성이 확인되면 구글과 동일하게 거부로 전환한다.
+  // 남긴다. 그동안 다른 계정이 시작한 미처리 결제는 SDK(0.13.1~)가 기기에서 지급하지 않고 남겨 둔다.
+  // 표시를 purchases.store_account 에 남기므로, 실제 결제에서 어긋남이 없음이 확인되면 구글과 동일하게 거부로 전환한다.
   if (jwsData.appAccountToken && jwsData.appAccountToken !== user.id) {
     console.warn(`[purchase-verify-apple] app_account_token_mismatch: token=${jwsData.appAccountToken}, caller=${user.id}, transaction=${transactionId}`);
   }
@@ -498,6 +499,8 @@ Deno.serve(async (req) => {
       price_amount_krw: priceAmountKrw,
       // 시험 결제(TestFlight·앱 심사·샌드박스 계정)는 매출에서 뺀다. 위에서 Production·Sandbox 만 통과시켰다.
       is_test: jwsData.environment === "Sandbox",
+      // 결제할 때 기기가 남긴 계정 표시. 위 감사 모드를 거부로 바꿔도 되는지 이 칸과 account_id 를 견줘 본다.
+      store_account: jwsData.appAccountToken ?? null,
     });
 
   if (insertError) {

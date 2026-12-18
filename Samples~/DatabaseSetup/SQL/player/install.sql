@@ -4821,7 +4821,10 @@ alter table public.purchases
   -- 답을 못 받은 건을 한동안 뒤로 미루는 데 쓴다.
   add column if not exists price_checked_at timestamptz,
   -- 계정이 지워진 결제의 국가 — 프로필을 지우기 전에 옮겨 적는다(9절 ts_closed_accounts_cleanup). 국가별 매출이 쓴다.
-  add column if not exists country_code     text;
+  add column if not exists country_code     text,
+  -- 결제할 때 기기가 스토어에 남긴 계정 표시(애플 appAccountToken). account_id 와 다르면 결제 시작 계정과 확인 계정이 다르다는 뜻.
+  -- 애플 결제 확인은 아직 거부하지 않고 이 칸에 남긴다 — 표시가 믿을 만한지 실제 결제로 확인한 뒤 거부로 바꾼다.
+  add column if not exists store_account    text;
 
 create index if not exists purchases_is_test_idx on public.purchases (verified_at desc) where is_test;
 -- 시험 여부를 모르는 결제만 담은 색인 — 재확인이 다 끝나 0건이 된 뒤에도 매일 결제 표 전체를 훑지 않게.
