@@ -291,7 +291,7 @@ namespace TrueBase.Core.Common
         /// <summary>본인 우편에 보호 필드에 더하는 아이템이 있습니다.</summary>
         public const string MailItemProtected = "mail_item_protected";
 
-        /// <summary>본인에게 보낸 우편이 24시간 동안 너무 많습니다.</summary>
+        /// <summary>24시간 동안 보낼 수 있는 우편 수를 넘었습니다. 본인에게 보낸 우편과 커스텀 함수가 다른 플레이어에게 보낸 우편을 따로 셉니다.</summary>
         public const string MailSendLimited = "mail_send_limited";
 
         /// <summary>본인 우편의 제목·본문·아이템·기한 형식이 올바르지 않습니다.</summary>
@@ -548,5 +548,31 @@ namespace TrueBase.Core.Common
 
         /// <summary>방 이름이 40자를 넘었습니다.</summary>
         public const string MatchLobbyNameTooLong = "match_lobby_name_too_long";
+
+        // ── 커스텀 함수 ──
+
+        /// <summary>함수의 코드가 거절했습니다(<c>ctx.fail</c>). <c>function_rejected:이유</c> 꼴입니다.</summary>
+        public const string FunctionRejected = "function_rejected";
+
+        /// <summary>함수가 정한 횟수를 다 썼습니다(<c>ctx.limit</c>). <c>function_limit_reached:횟수 이름</c> 꼴입니다.</summary>
+        public const string FunctionLimitReached = "function_limit_reached";
+
+        /// <summary>함수가 빼려는 재화가 모자랍니다(<c>ctx.take</c>). <c>function_not_enough:데이터 필드</c> 꼴입니다.</summary>
+        public const string FunctionNotEnough = "function_not_enough";
+
+        /// <summary>그 이름의 함수가 없거나, 꺼져 있거나, 아직 게시되지 않았습니다.</summary>
+        public const string FunctionUnavailable = "function_unavailable";
+
+        /// <summary>함수의 코드가 오류로 끝났거나 시간·메모리 한도를 넘었습니다. 바뀐 것은 없습니다.</summary>
+        public const string FunctionFailed = "function_failed";
+
+        /// <summary>함수에 넘긴 값을 보낼 수 없습니다. 뒤에 이유가 붙을 수 있습니다.</summary>
+        public const string FunctionInputInvalid = "function_input_invalid";
+
+        /// <summary>함수에 넘긴 값이 16KB 를 넘습니다.</summary>
+        public const string FunctionInputTooLarge = "function_input_too_large";
+
+        /// <summary>함수는 처리됐지만 돌려준 값을 게임이 정한 타입으로 바꾸지 못했습니다. 뒤에 변환 오류가 붙습니다.</summary>
+        public const string FunctionResultInvalid = "function_result_invalid";
     }
 }

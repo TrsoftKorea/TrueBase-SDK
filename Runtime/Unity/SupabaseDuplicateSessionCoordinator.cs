@@ -508,9 +508,9 @@ namespace TrueBase.Unity
                 }
             }
 
-            // 앱 판은 로그인한 데이터 요청(PostgREST)마다 싣는다 — 서버의 요청 앞 검사가 최소 판보다 낮으면 거절한다.
+            // 앱 판은 로그인한 데이터 요청(PostgREST)과 커스텀 함수 호출마다 싣는다 — 서버의 요청 앞 검사가 최소 판보다 낮으면 거절한다.
             // 로그인 직후 후처리 요청도 거쳐야 해서 세션 토큰과 달리 지금 로그인인지는 보지 않는다.
-            if (_appVersion != null && bearer != null && url != null && url.IndexOf("/rest/v1/", StringComparison.Ordinal) >= 0
+            if (_appVersion != null && bearer != null && GoesThroughCheck(url)
                 && (headers == null || !headers.ContainsKey(AppVersionHeader)))
             {
                 headers = headers == null ? new Dictionary<string, string>() : new Dictionary<string, string>(headers);
@@ -534,7 +534,7 @@ namespace TrueBase.Unity
 
         private bool ShouldAttach(string url, string bearer)
         {
-            if (bearer == null || url == null || url.IndexOf("/rest/v1/", StringComparison.Ordinal) < 0)
+            if (bearer == null || !GoesThroughCheck(url))
                 return false;
 
             if (url.IndexOf(_sessionsPath, StringComparison.Ordinal) >= 0 || url.IndexOf("/rpc/ts_session_heartbeat", StringComparison.Ordinal) >= 0)
@@ -543,6 +543,11 @@ namespace TrueBase.Unity
             // 공개 키로 부르는 요청이나 다른 로그인의 토큰을 들고 온 요청에는 싣지 않는다.
             return SupabaseSDK.IsLoggedIn && SupabaseSDK.Session?.User != null && bearer == SupabaseSDK.Session.AccessToken;
         }
+
+        /// <summary>서버의 요청 앞 검사(ts_request_limit_check)를 거치는 요청인지. 커스텀 함수는 받은 머리글을 그대로 넘겨 같은 검사를 태운다.</summary>
+        private static bool GoesThroughCheck(string url) =>
+            url != null && (url.IndexOf("/rest/v1/", StringComparison.Ordinal) >= 0
+                || url.EndsWith(SupabaseEdgeFunctionsService.GameFunctionPath, StringComparison.Ordinal));
 
         private static string AccessTokenOf(Dictionary<string, string> headers)
         {

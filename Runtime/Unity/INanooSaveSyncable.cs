@@ -17,6 +17,9 @@ namespace TrueBase.Unity
         /// </summary>
         Task<(bool success, bool hasRow, DateTimeOffset updatedAt)> NanooLoadWithStateAsync();
 
+        /// <summary>마지막으로 로드한 서버 행이 한 번도 저장되지 않은 기본값 그대로인지. 이때 로드가 돌려준 시각은 가장 이른 값입니다.</summary>
+        bool NanooServerRowUntouched { get; }
+
         /// <summary>
         /// 플레이나누 JSON에서 비교 필드 값을 읽어 <see cref="DateTimeOffset"/>으로 파싱합니다.
         /// <see cref="NanooLoadWithStateAsync"/>와 같은 비교 필드 설정을 따릅니다.

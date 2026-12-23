@@ -370,8 +370,8 @@ namespace TrueBase.Unity
             // 서버가 다른 계정의 결제로 거부한 것도 기기 판정과 같은 끝으로 알린다 — 결제는 확정하지 않아 대기로 남는다.
             if (end.Status == IAPPurchaseStatus.Rejected && end.Reason == SupabaseSDK.PurchaseOwnedByOtherAccount)
                 end.Status = IAPPurchaseStatus.OtherAccount;
-            if (end.Status == IAPPurchaseStatus.Granted)
-                PurchaseOwners.Finished(orderId);
+            if (end.Status == IAPPurchaseStatus.Granted || end.Status == IAPPurchaseStatus.OtherAccount)
+                PurchaseOwners.Forget(orderId);
             Raise(OnPurchaseEnded, end);
         }
 

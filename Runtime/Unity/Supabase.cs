@@ -685,6 +685,16 @@ namespace TrueBase.Unity
         public static Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId) =>
             SupabaseSDK.TryGetPublicDataAsync<T>(accountId);
 
+        // ── 커스텀 함수 ──
+
+        /// <inheritdoc cref="SupabaseSDK.TryCallFunctionAsync(string, object)"/>
+        public static Task<SupabaseFunctionResult> CallFunctionAsync(string name, object input = null) =>
+            SupabaseSDK.TryCallFunctionAsync(name, input);
+
+        /// <inheritdoc cref="SupabaseSDK.TryCallFunctionAsync{T}"/>
+        public static Task<SupabaseFunctionResult<T>> CallFunctionAsync<T>(string name, object input = null) =>
+            SupabaseSDK.TryCallFunctionAsync<T>(name, input);
+
         // ── 매치 로비(친구 초대) ─────────────────────────────────────────────────
         //
         // 사람을 초대해 같은 대기방에 모읍니다. 초대 대상은 친구가 아니어도 됩니다. 팀·상대·같은 방인지는

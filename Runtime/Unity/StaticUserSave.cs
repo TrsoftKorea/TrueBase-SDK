@@ -85,9 +85,14 @@ namespace TrueBase.Unity
         private            TRow   _syncBaseline;                        // PlayNANOO 동기화가 게임의 첫 로드보다 먼저 채운 값. 초기값 스냅샷에서 그 계정 데이터를 걷어낸다
         private            int    _resetCount;                          // 로컬을 비운 횟수. 보내거나 읽는 사이 로그아웃·계정 교체·삭제가 있었는지 가른다
         private            int    _sendsInFlight;                       // 응답을 기다리는 저장 수. 삭제가 이걸 기다린 뒤 나간다
-        private            int    _sendsStarted;                        // 지금까지 내보낸 저장 수. 서버 지급 응답 사이에 저장이 나갔는지 가른다
+        private            int    _sendsStarted;                        // 지금까지 보내기 시작한 저장 수. 로드가 읽는 사이 저장이 나갔는지 가른다
+        private            int    _sendsWaiting;                        // 서버 지급이 끝나기를 기다리는 저장 수
+        private            int    _loadsInFlight;                       // 서버에서 읽어 적용하는 중인 수
+        private            int    _loadsWaiting;                        // 서버 지급이나 저장이 끝나기를 기다리는 로드 수
+        private readonly   List<string> _serverAdds = new List<string>(); // 서버가 값을 바꾸는 요청을 보내 놓은 계정들. 그 계정의 저장과 로드를 세워 둔다
+        private readonly   List<string> _serverAddsWaiting = new List<string>(); // 그 요청을 보내려고 저장·로드가 끝나기를 기다리는 계정들. 새 로드만 세워 둔다
         private            int    _copiesInFlight;                      // 다른 플레이어 데이터 덮어쓰기 응답을 기다리는 수. 그동안 저장을 멈춘다
-        private            string _copiedAccount;                       // 덮어쓴 뒤 아직 진행이 저장되지 않은 계정. 기기에도 적어 둔다 — PlayNANOO 동기화가 본다
+        private            string _serverWinsAccount;                   // 덮어썼거나 지우면서 나누를 초기화하지 못한 뒤 아직 진행이 저장되지 않은 계정. 기기에도 적어 둔다 — PlayNANOO 동기화가 본다
         protected readonly string _syncKey;
         protected readonly string LogTag;
 
@@ -237,6 +242,20 @@ namespace TrueBase.Unity
         {
             // flush 시점에는 throttle을 무시하고 신선하게 검사 — 즉시 저장(앱 종료 등)에서
             // 컬렉션 제자리 수정이 throttle 캐시 때문에 누락되지 않도록 합니다.
+            // 로드는 기다리지 않는다 — 기다리는 사이 로드가 바꾼 값을 덮으면 보낼 것이 사라져, 저장하지 않고도 저장했다고 답하게 된다.
+            // 읽는 사이 저장이 나가면 로드가 다시 읽는다.
+            if (ServerAddRunning)
+            {
+                var resetBefore = _resetCount;
+                bool ended;
+                _sendsWaiting++;
+                try { ended = await WaitUntilAsync(() => !ServerAddRunning, ServerAddFlushWaitMs); }
+                finally { _sendsWaiting--; }
+                if (resetBefore != _resetCount) return SupabaseResult.Ok;
+                // 서버의 답을 못 받고 있다 = 통신이 안 된다. 실패로 두면 저장 실패 알림이 뜨고 잠시 뒤 다시 시도한다.
+                if (!ended) return SupabaseResult.Fail(SupabaseErrorCode.NetworkError);
+            }
+
             _lastDeepCheckTime = float.MinValue;
             if (!HasDirty()) return SupabaseResult.Ok;
             Security.TamperReporter.Check(() => DataSchema.FindBrokenColumns(Current));
@@ -253,8 +272,8 @@ namespace TrueBase.Unity
             var resetCount = _resetCount;
             var sentColumns = NewSentColumnsForLog();
             SupabaseResult<bool> ok;
-            _sendsInFlight++;
             _sendsStarted++;
+            _sendsInFlight++;
             try
             {
                 ok = await SupabaseSDK.TryPatchUserDataDiffAsync(
@@ -280,9 +299,9 @@ namespace TrueBase.Unity
             }
 
             CommitSynced(snapshot);
-            // 덮어쓴 데이터 위에서 진행이 저장됐다 — 이제 어느 쪽이 최신인지 비교 칸으로 가를 수 있다.
-            if (_copiedAccount != null)
-                ClearCopiedMark(_copiedAccount);
+            // 덮어쓰거나 삭제한 데이터 위에서 진행이 저장됐다 — 이제 어느 쪽이 최신인지 비교 칸으로 가를 수 있다.
+            if (_serverWinsAccount != null)
+                ClearServerWinsMark(_serverWinsAccount);
             return SupabaseResult.Ok;
         }
 
@@ -305,17 +324,26 @@ namespace TrueBase.Unity
         {
             _reopenAfterDelete = false;
             _newUserAfterDeleteAccount = null;
-            _copiedAccount = null;
+            _serverWinsAccount = null;
             ResetLocalState();
         }
 
-        private string CopiedKey(string accountId)
+        // 다른 플레이어 데이터로 덮어썼거나, 지우면서 나누를 초기화하지 못한 계정. 진행이 저장될 때까지 PlayNANOO 동기화에서 시각과 상관없이 서버 쪽이 이긴다.
+        // 이름의 Copied 는 이미 나간 버전이 기기에 적은 것이라 바꾸지 않는다.
+        private string ServerWinsKey(string accountId)
             => $"TrueBase.UserSave.Copied.{_syncKey}.{accountId}";
 
-        private void ClearCopiedMark(string accountId)
+        private void MarkServerWins(string accountId)
         {
-            _copiedAccount = null;
-            PlayerPrefs.DeleteKey(CopiedKey(accountId));
+            if (string.IsNullOrEmpty(accountId) || SupabaseSDK._nanooResetStorage == null) return;
+            PlayerPrefs.SetInt(ServerWinsKey(accountId), 1);
+            PlayerPrefs.Save();
+        }
+
+        private void ClearServerWinsMark(string accountId)
+        {
+            if (_serverWinsAccount == accountId) _serverWinsAccount = null;
+            PlayerPrefs.DeleteKey(ServerWinsKey(accountId));
             PlayerPrefs.Save();
         }
 
@@ -362,11 +390,22 @@ namespace TrueBase.Unity
 
         // INanooSaveSyncable 구현 (PlayNanooRuntime 전용)
 
+        private bool _nanooServerRowUntouched;
+        bool INanooSaveSyncable.NanooServerRowUntouched => _nanooServerRowUntouched;
+
         async Task<(bool success, bool hasRow, DateTimeOffset updatedAt)> INanooSaveSyncable.NanooLoadWithStateAsync()
         {
+            _nanooServerRowUntouched = false;
+            if (!await WaitUntilAsync(() => !ServerAddPending, ServerAddWaitMs)) return (false, false, DateTimeOffset.MinValue);
             var (success, hasRow, row) = await SupabaseSDK.TryLoadUserDataAttributedWithRowStateAsync<TRow>(defaultWhenFailed: null);
             if (!success) return (false, false, DateTimeOffset.MinValue);
             _nanooLastLoaded = row;
+
+            // 덮어쓰거나 지운 표시가 있으면 이번 로그인에 이어받는다 — 진행이 저장될 때 지우지 않으면 뒤에 나누가 더 새로워져도 서버가 이긴다.
+            var accountId = SupabaseSDK.CurrentAccountId;
+            var serverWins = !string.IsNullOrEmpty(accountId) && PlayerPrefs.HasKey(ServerWinsKey(accountId));
+            if (serverWins) _serverWinsAccount = accountId;
+
             if (!hasRow || row == null)
             {
                 return (true, false, DateTimeOffset.MinValue);
@@ -378,12 +417,16 @@ namespace TrueBase.Unity
             if (!reset.IsSuccess) return (false, false, DateTimeOffset.MinValue);
             if (reset.Data != null) return (true, true, DateTimeOffset.MaxValue);
 
-            // 다른 플레이어 데이터로 덮어쓴 뒤 첫 동기화다. 비교 칸이 그 플레이어의 옛 시각이라, 비교하면 나누에 남은 내 데이터가 이겨 덮어쓰기가 사라진다.
-            var copiedAccount = SupabaseSDK.CurrentAccountId;
-            if (!string.IsNullOrEmpty(copiedAccount) && PlayerPrefs.HasKey(CopiedKey(copiedAccount)))
+            // 다른 플레이어 데이터로 덮어썼거나, 세이브를 지우면서 나누를 초기화하지 못했고, 그 뒤 진행이 저장되지 않았다.
+            // 비교하면 나누에 남은 옛 데이터가 이겨 덮어쓰기나 삭제가 사라진다.
+            if (serverWins) return (true, true, DateTimeOffset.MaxValue);
+
+            // 이관에 실패하면 기본값뿐인 행이 방금 시각으로 남는다. 시각으로 비교하면 이 빈 행이 이겨 플레이나누 원본을 덮는다.
+            // 플레이어가 방금 세이브를 지운 계정은 빈 행이 맞는 상태라 뺀다.
+            if (DataSchema.IsInitial(row) && (string.IsNullOrEmpty(accountId) || !PlayerPrefs.HasKey(NewUserAfterDeleteKey(accountId))))
             {
-                _copiedAccount = copiedAccount;
-                return (true, true, DateTimeOffset.MaxValue);
+                _nanooServerRowUntouched = true;
+                return (true, true, DateTimeOffset.MinValue);
             }
 
             var map = GetNanooMap();
@@ -406,7 +449,7 @@ namespace TrueBase.Unity
             if (string.IsNullOrEmpty(nanooJson)) return DateTimeOffset.MinValue;
             var map = GetNanooMap();
 
-            var jVal = Newtonsoft.Json.Linq.JObject.Parse(nanooJson)[map?.CompareJsonKey ?? "updated_at"];
+            var jVal = NanooFieldMap<TRow>.ParseRaw(nanooJson)[map?.CompareJsonKey ?? "updated_at"];
             if (jVal == null)
                 // 비교 필드 없음 = 이관 전 순수 PlayNANOO 데이터 → PlayNANOO 항상 우선
                 return DateTimeOffset.MaxValue;
@@ -451,14 +494,16 @@ namespace TrueBase.Unity
 
         async Task<bool> INanooSaveSyncable.NanooPatchFromLastLoadedAsync(string nanooJson)
         {
+            var prev = _nanooLastLoaded ?? new TRow();
             TRow nanooRow;
-            try { nanooRow = NanooDeserializeJson(nanooJson); }
+            // 플레이나누 데이터에 없는 칸은 그 데이터를 저장한 버전이 모르던 칸이다 — 서버에 쌓인 값을 지킨다.
+            // 복제해 넘긴다 — 같은 목록을 나눠 쥐면 비교가 「바뀜」으로 읽어 모두 보낸다.
+            try { nanooRow = NanooDeserializeJson(nanooJson, DataSchema.CloneRow(prev)); }
             catch (Exception e)
             {
                 LogNanooConvertFailure("NanooPatchFromLastLoadedAsync", e, nanooJson);
                 return false;
             }
-            var prev = _nanooLastLoaded ?? new TRow();
             var sentColumns = NewSentColumnsForLog();
             var ok = await SupabaseSDK.TryPatchUserDataDiffAsync(prev, nanooRow, sentColumns: sentColumns);
             RecordSendResult(ok, UserSaveSendCause.Sdk, sentColumns);
@@ -565,21 +610,11 @@ namespace TrueBase.Unity
         /// 플레이나누 Storage JSON을 Row로 역직렬화합니다.
         /// 등록 변환(<see cref="UseNanooConverters"/>)이 있으면 적용하고, 없으면 Newtonsoft.Json을 사용합니다.
         /// </summary>
-        private TRow NanooDeserializeJson(string json)
+        /// <param name="keep">JSON 에 없는 칸을 채울 Row. null이면 Row 의 초기값.</param>
+        private TRow NanooDeserializeJson(string json, TRow keep = null)
         {
             var map = GetNanooMap();
-            if (map != null) return map.Deserialize(json);
-            try
-            {
-                return Newtonsoft.Json.JsonConvert.DeserializeObject<TRow>(json);
-            }
-            catch (Exception e)
-            {
-                // 예외 메시지에 키가 없을 때가 있어("Input string was not in a correct format") 어느 키인지 찾아 붙인다.
-                var detail = NanooFieldMap<TRow>.DescribeFailingField(Newtonsoft.Json.Linq.JObject.Parse(json));
-                if (detail == null) throw;
-                throw new FormatException(detail, e);
-            }
+            return map != null ? map.Deserialize(json, keep) : NanooFieldMap<TRow>.FromJson(json, keep);
         }
 
         /// <summary>
@@ -712,13 +747,65 @@ namespace TrueBase.Unity
             return SupabaseSaveResult.From(await SupabaseSDK.TryFlushUserSaveImmediateAsync(_syncKey, timeoutMs));
         }
 
-        ServerAddMark IUserSaveOperations.BeginServerAdd() => new ServerAddMark(_sendsStarted, _sendsInFlight > 0);
+        // 나가 있는 저장·로드와 서버 지급이 서로를 기다리는 최대 시간. 서버 지급 요청 하나는 보통 1초 안에 끝난다.
+        private const int ServerAddWaitMs = 10000;
+        // 저장 하나가 서버 지급을 기다리는 최대 시간. 넘기면 저장 실패로 알리고 자동 저장이 다시 시도한다.
+        private const int ServerAddFlushWaitMs = 5000;
+
+        // 로그아웃 뒤 다른 계정으로 들어왔으면 앞 계정의 요청은 기다리지 않는다.
+        private bool ServerAddRunning => _serverAdds.Count > 0 && _serverAdds.Contains(SupabaseSDK.CurrentAccountId);
+        private bool ServerAddPending => ServerAddRunning
+            || (_serverAddsWaiting.Count > 0 && _serverAddsWaiting.Contains(SupabaseSDK.CurrentAccountId));
+
+        private static async Task<bool> WaitUntilAsync(Func<bool> done, int timeoutMs)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long waitedMs = 0, lastMs = 0;
+            while (!done())
+            {
+                // 앱이 멈춘 동안(광고·백그라운드)은 기다린 시간으로 세지 않는다 — 돌아오자마자 시간 초과가 나지 않게.
+                var nowMs = clock.ElapsedMilliseconds;
+                waitedMs += Math.Min(nowMs - lastMs, 250);
+                lastMs = nowMs;
+                if (waitedMs >= timeoutMs) return false;
+                await Task.Delay(16);
+            }
+            return true;
+        }
+
+        async Task<string> IUserSaveOperations.BeginServerAddAsync()
+        {
+            var accountId = SupabaseSDK.CurrentAccountId;
+            if (string.IsNullOrEmpty(accountId)) return null;
+
+            // 기다리는 동안에도 새 로드는 시작되지 않게 먼저 적는다. 저장은 막지 않는다 — 끝나기를 기다리는 로드에 값이 덮이기 전에 나가야 한다.
+            _serverAddsWaiting.Add(accountId);
+            var begun = false;
+            try
+            {
+                // 조건을 본 그 자리에서 적는다 — 사이가 뜨면 저장이나 로드가 끼어든다.
+                await WaitUntilAsync(() =>
+                {
+                    if (SupabaseSDK.CurrentAccountId != accountId) return true;
+                    if (_sendsInFlight > 0 || _sendsWaiting > 0 || _loadsInFlight > 0) return false;
+                    _serverAdds.Add(accountId);
+                    return begun = true;
+                }, ServerAddWaitMs);
+            }
+            finally { _serverAddsWaiting.Remove(accountId); }
+            return begun ? accountId : null;
+        }
+
+        void IUserSaveOperations.EndServerAdd(string accountId) => _serverAdds.Remove(accountId);
+
+        Task IUserSaveOperations.WaitForLoadsAsync() =>
+            WaitUntilAsync(() => _loadsWaiting == 0 && _loadsInFlight == 0, 2 * ServerAddWaitMs);
 
         IReadOnlyDictionary<string, object> IUserSaveOperations.ElementGrantSpec => DataSchema.GetElementGrantSpec<TRow>();
 
-        bool IUserSaveOperations.ApplyServerAdd(string key, long amount, ServerAddMark mark)
+        bool IUserSaveOperations.ApplyServerAdd(string key, long amount)
         {
-            // 로드 전이면 다음 로드가 서버 값을 그대로 가져온다.
+            // 로드 전이면(그사이 로그아웃·삭제한 경우도) 다음 로드가 서버 값을 그대로 가져온다 — 로드는 이 요청이 끝난 뒤에 읽는다.
             if (!_hasLoadedOnce)
                 return true;
 
@@ -727,20 +814,9 @@ namespace TrueBase.Unity
             // 지급분은 이 계정의 데이터다 — 로드 전 초기값으로 읽히지 않게 기준점에도 더한다.
             if (_syncBaseline != null)
                 DataSchema.TryAddServerGrant(_syncBaseline, key, amount);
-
-            // 요청을 보낸 뒤 저장이 하나도 안 나갔으면 서버 값 = 마지막 동기화본 + 지급분이다. 둘 다 더하면 다음 저장에 이 칸이 실리지 않고,
+            // 요청하는 동안 저장이 안 나갔으므로 서버 값 = 마지막 동기화본 + 지급분이다. 둘 다 더하면 다음 저장에 이 칸이 실리지 않고,
             // 그사이 게임이 바꾼 몫만 그대로 남는다.
-            var raced = mark.SendInFlight || _sendsInFlight > 0 || _sendsStarted != mark.SendsStarted;
-            if (!raced)
-            {
-                DataSchema.TryAddServerGrant(_lastSynced, key, amount);
-                return true;
-            }
-
-            // 그사이 나간 저장이 옛 값으로 서버의 지급분을 덮었을 수 있다 — 로컬에만 더하고 다음 저장이 이 칸을 다시 보내게 한다.
-            _isDirty = true;
-            if ((int)DataSavePriority.Urgent < _scalarDirtyPri)
-                _scalarDirtyPri = (int)DataSavePriority.Urgent;
+            DataSchema.TryAddServerGrant(_lastSynced, key, amount);
             return true;
         }
 
@@ -824,15 +900,36 @@ namespace TrueBase.Unity
             // 이후 로드는 이 스냅샷 기준으로 병합하므로, 재로그인 시 이전 플레이 데이터가 부활하지 않는다.
             CaptureFallback(bySync);
 
-            var resetCount = _resetCount;
+            // 나가 있는 저장이 닿기 전에 읽으면 그 저장 전의 값을 받는다. 지급을 기다리던 저장도 먼저 보내야 이 로드에 덮이지 않는다.
+            bool begun;
+            _loadsWaiting++;
+            try
+            {
+                begun = await WaitUntilAsync(() =>
+                {
+                    if (ServerAddPending || _sendsInFlight > 0 || _sendsWaiting > 0) return false;
+                    _loadsInFlight++;
+                    return true;
+                }, ServerAddWaitMs);
+            }
+            finally { _loadsWaiting--; }
+            if (!begun) return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+
+            try { return await ReadAndApplyAsync(includeUpdatedAt, bySync); }
+            finally { _loadsInFlight--; }
+        }
+
+        // 읽는 사이 저장이 나갔으면 이만큼까지 다시 읽는다. 저장이 계속 이어지는 게임에서 로드가 끝나지 않는 일을 막는다.
+        private const int LoadReadTries = 5;
+
+        // 서버에서 읽는다. 행이 없으면 기본 행을 만들고 다시 읽는다 — created 가 신규 유저 여부(IsNewUser)가 된다.
+        private async Task<(SupabaseLoadResult failed, TRow row, bool created, string pendingReset)> ReadRowAsync(bool includeUpdatedAt)
+        {
             var (success, hasRow, row) = await SupabaseSDK.TryLoadUserDataAttributedWithRowStateAsync<TRow>(
                 defaultWhenFailed: null, includeUpdatedAt: includeUpdatedAt);
 
-            if (!success) return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+            if (!success) return (SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
 
-
-            // DB에 본인 행이 없던 신규 유저 여부. 반환값 IsNewUser로 노출한다.
-            var isNewUser = !hasRow;
             string pendingReset = null;
 
             if (hasRow)
@@ -841,7 +938,7 @@ namespace TrueBase.Unity
                 if (!reset.IsSuccess)
                 {
                     Debug.LogWarning($"{LogTag} TryLoadAsync: 저장 데이터 초기화 여부 확인 실패 — {reset.ErrorCode ?? "null"}");
-                    return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+                    return (SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
                 }
                 pendingReset = reset.Data;
             }
@@ -851,28 +948,51 @@ namespace TrueBase.Unity
                 if (ensured == null || !ensured.IsSuccess)
                 {
                     Debug.LogWarning($"{LogTag} TryLoadAsync: EnsureMyRowAsync 실패 — {ensured?.ErrorCode ?? "null"}");
-                    return SupabaseLoadResult.Fail(ensured?.ErrorCode ?? SupabaseErrorCode.UserSaveLoadFailed);
+                    return (SupabaseLoadResult.Fail(ensured?.ErrorCode ?? SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
                 }
 
                 bool hasRow2;
                 (success, hasRow2, row) = await SupabaseSDK.TryLoadUserDataAttributedWithRowStateAsync<TRow>(
                     defaultWhenFailed: null, includeUpdatedAt: includeUpdatedAt);
-                if (!success) return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+                if (!success) return (SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
 
                 if (!hasRow2)
                 {
                     Debug.LogWarning($"{LogTag} TryLoadAsync: 행 생성 후 재로드에서도 행을 찾을 수 없음.");
-                    return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+                    return (SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
                 }
             }
 
-            // 읽는 사이 로그아웃·계정 교체·삭제가 있었다 — 옛 상태의 값을 새 상태에 적용하면 다른 계정 줄에 섞여 저장된다.
-            if (resetCount != _resetCount)
-                return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+            return (null, row, !hasRow, pendingReset);
+        }
+
+        private async Task<SupabaseLoadResult> ReadAndApplyAsync(bool includeUpdatedAt, bool bySync)
+        {
+            var resetCount = _resetCount;
+            TRow row;
+            var isNewUser = false;
+            string pendingReset;
+            for (var i = 1; ; i++)
+            {
+                var sendsBefore = _sendsStarted;
+                SupabaseLoadResult failed;
+                bool created;
+                (failed, row, created, pendingReset) = await ReadRowAsync(includeUpdatedAt);
+                if (failed != null) return failed;
+                isNewUser |= created;
+
+                // 읽는 사이 로그아웃·계정 교체·삭제가 있었다 — 옛 상태의 값을 새 상태에 적용하면 다른 계정 줄에 섞여 저장된다.
+                if (resetCount != _resetCount)
+                    return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+
+                // 읽는 사이 나간 저장은 읽은 값에 들었는지 알 수 없다. 그대로 적용하면 서버는 새 값인데 게임은 옛 값이 된다.
+                if (sendsBefore == _sendsStarted && _sendsInFlight == 0) break;
+                if (i >= LoadReadTries || !await WaitUntilAsync(() => _sendsInFlight == 0, ServerAddWaitMs))
+                    return SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed);
+            }
 
             ApplyRow(row);
             if (bySync) MarkSyncBaseline();
-
             // 아래 초기값 저장이 표시를 지우기 전에 읽어 둔다 — 이 저장은 플레이어 진행이 아니다.
             var loadAccountId = SupabaseSDK.CurrentAccountId;
             var afterDelete = !string.IsNullOrEmpty(loadAccountId) && PlayerPrefs.HasKey(NewUserAfterDeleteKey(loadAccountId));
@@ -967,20 +1087,30 @@ namespace TrueBase.Unity
             if (resetCount != _resetCount)
                 return SupabaseResult.Fail(SupabaseErrorCode.UserSaveDeleteFailed);
 
+            var accountId = SupabaseSDK.CurrentAccountId;
             var r = await SupabaseSDK.DeleteUserDataAsync<TRow>();
             if (r == null || !r.IsSuccess)
                 return SupabaseResult.Fail(r?.ErrorCode ?? SupabaseErrorCode.UserSaveDeleteFailed);
 
+            // 아래 나누 초기화가 끝나기 전에 앱이 꺼져도 나누의 옛 데이터가 이기지 않게 먼저 적고, 초기화가 되면 지운다.
+            MarkServerWins(accountId);
+
             // 지우는 사이 계정이 바뀌었으면 앞 계정 줄은 지워졌다. 이어지는 일은 지금 계정에 닿으므로 하지 않는다.
             if (resetCount != _resetCount)
                 return SupabaseResult.Ok;
+
+            _serverWinsAccount = SupabaseSDK._nanooResetStorage != null ? accountId : null;
 
             // PlayNANOO 병행 운영 중이면 그쪽 스토리지도 초기값으로 되돌린다.
             // 안 되돌리면 다음 로그인의 동기화가 옛 데이터를 그대로 다시 밀어 넣어 삭제가 무효가 된다.
             var resetNanoo = SupabaseSDK._nanooResetStorage;
             if (resetNanoo != null)
             {
-                try { await resetNanoo(BuildDefaultsJsonForNanoo()); }
+                try
+                {
+                    await resetNanoo(BuildDefaultsJsonForNanoo());
+                    ClearServerWinsMark(accountId);
+                }
                 catch (Exception e)
                 {
                     Debug.LogWarning($"{LogTag} 플레이나누 스토리지 초기화 실패 — {e.Message}. "
@@ -1047,11 +1177,7 @@ namespace TrueBase.Unity
                 if (!string.IsNullOrEmpty(accountId))
                 {
                     ClearNewUserAfterDelete(accountId);
-                    if (SupabaseSDK._nanooResetStorage != null)
-                    {
-                        PlayerPrefs.SetInt(CopiedKey(accountId), 1);
-                        PlayerPrefs.Save();
-                    }
+                    MarkServerWins(accountId);
                 }
 
                 if (resetCount != _resetCount)
@@ -1062,7 +1188,7 @@ namespace TrueBase.Unity
                 _hasLoadedOnce = false;
                 _reopenAfterDelete = false;
                 _newUserCarriedForAccount = null;
-                _copiedAccount = SupabaseSDK._nanooResetStorage != null ? accountId : null;
+                _serverWinsAccount = SupabaseSDK._nanooResetStorage != null ? accountId : null;
                 return SupabaseResult.Ok;
             }
             finally
@@ -1107,6 +1233,7 @@ namespace TrueBase.Unity
             _refPriCheckedAt = float.MinValue;
 
             SupabaseResult<bool> result;
+            _sendsStarted++;
             _sendsInFlight++;
             try
             {

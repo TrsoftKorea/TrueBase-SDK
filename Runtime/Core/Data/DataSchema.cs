@@ -79,6 +79,25 @@ namespace TrueBase.Core.Data
             return patch;
         }
 
+        /// <summary>모든 매핑 컬럼이 <c>new T()</c>의 초기값이거나 비어 있으면 true. 서버가 만든 뒤 아무것도 저장되지 않은 행을 가려냅니다.</summary>
+        internal static bool IsInitial<T>(T row) where T : class, new()
+        {
+            if (row == null) return true;
+            var initial = new T();
+            foreach (var m in GetMappedMembers(typeof(T)))
+            {
+                var col = ResolveColumnName(m);
+                if (string.IsNullOrEmpty(col) || string.Equals(col, UpdatedAtColumn, StringComparison.Ordinal))
+                    continue;
+
+                var value = GetValue(m, row);
+                if (value == null || value is System.Collections.ICollection { Count: 0 } || EqualsValues(GetValue(m, initial), value))
+                    continue;
+                return false;
+            }
+            return true;
+        }
+
         /// <summary>
         /// <paramref name="previous"/>와 <paramref name="current"/> 사이에 값이 바뀐 매핑 컬럼이
         /// 하나라도 있으면 true. 컬렉션 등 참조 타입의 제자리 변경도 값 비교로 감지합니다.

@@ -9,7 +9,8 @@ namespace TrueBase.Unity
     /// 다음에 로그인한 계정의 게임에 다시 보낸다. 시작한 계정이 따로 있는 결제는 다른 계정에 지급하지 않고 대기로 남겨,
     /// 원래 계정이 로그인했을 때 지급되게 한다. 모르는 결제(앱 재설치 뒤, 스토어에서 바로 산 것)는 지금 계정에 지급한다 —
     /// 정상 결제를 막지 않는 쪽을 고른다. 서버가 판정할 수 있는 스토어(Google Play 의 계정 표시)는 서버도 따로 거부한다.
-    /// 한 주문의 주인은 처음 본 순간 정해 주문 번호에 묶는다 — 대기로 남았다 다시 와도 같은 답을 준다.
+    /// 근거가 있어 정한 주인은 주문 번호에 묶는다 — 대기로 남았다 다시 와도 같은 답을 준다. 근거 없이 지금 계정으로 본 주문은
+    /// 묶지 않는다 — 묶으면 진짜 주인이 나중에 로그인해도 기기가 막는다. 같은 까닭으로 서버가 다른 계정 것이라 하면 묶음을 푼다.
     /// 한계: 계정 표시가 없는 스토어(App Store)에서 두 계정이 같은 상품을 동시에 연 채 두 결제가 함께 남으면 서로 바뀔 수 있다.
     /// </summary>
     internal static class PurchaseOwners
@@ -57,7 +58,7 @@ namespace TrueBase.Unity
 
         /// <summary>
         /// 주문의 주인. 이미 묶어 둔 주문이면 그 계정. 처음 보는 주문이면 스토어의 계정 표시 → 지금 계정이 연 기록 →
-        /// 가장 먼저 연 다른 계정의 기록 → 지금 계정 순으로 정해 주문 번호에 묶는다.
+        /// 가장 먼저 연 다른 계정의 기록 순으로 정해 주문 번호에 묶는다. 아무 근거도 없으면 묶지 않고 지금 계정을 돌려준다.
         /// </summary>
         /// <param name="storeAccount">스토어가 주문에 붙여 준 계정 표시. 없으면 null.</param>
         public static string OwnerOf(string orderId, string productId, string currentAccount, string storeAccount)
@@ -96,8 +97,13 @@ namespace TrueBase.Unity
             {
                 var pick = s.starts.Find(x => x.product == productId && x.account == currentAccount)
                            ?? s.starts.Find(x => x.product == productId);
-                if (pick != null) s.starts.Remove(pick);
-                owner = pick?.account ?? currentAccount;
+                if (pick == null)
+                {
+                    Save();
+                    return currentAccount;
+                }
+                s.starts.Remove(pick);
+                owner = pick.account;
             }
 
             if (!string.IsNullOrEmpty(orderId))
@@ -109,8 +115,8 @@ namespace TrueBase.Unity
             return owner;
         }
 
-        /// <summary>지급과 결제 확정이 끝난 주문은 잊는다.</summary>
-        public static void Finished(string orderId)
+        /// <summary>주문의 묶음을 지운다. 지급과 확정이 끝났거나, 서버가 다른 계정의 결제라고 했을 때.</summary>
+        public static void Forget(string orderId)
         {
             if (string.IsNullOrEmpty(orderId)) return;
             Guard(() =>

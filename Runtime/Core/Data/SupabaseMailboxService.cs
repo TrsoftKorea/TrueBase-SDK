@@ -15,23 +15,27 @@ namespace TrueBase.Core.Data
     public sealed class SupabaseMailboxService
     {
         private const string MailSelectColumns =
-            "id,account_id,user_id,sender_type,title,content,expires_at,created_at,items,items_claimed_at,category,localized,base_language";
+            "id,account_id,user_id,sender_type,title,content,expires_at,created_at,items,items_claimed_at,category,localized,base_language,sender_account_id,sender_name";
 
         private readonly string _supabaseUrl;
         private readonly string _publishableKey;
         private readonly string _mailsTable;
         private readonly ISupabaseHttpClient _httpClient;
+        private readonly ISupabaseHttpClient _claimHttp;
 
+        /// <param name="claimHttp">받기 전용. 저절로 다시 보내지 않는 것이어야 합니다 — 답을 못 받은 시도가 있었는지를 부르는 쪽이 알아야 합니다. null이면 <paramref name="httpClient"/>.</param>
         public SupabaseMailboxService(
             string supabaseUrl,
             string publishableKey,
             ISupabaseHttpClient httpClient,
-            string mailsTable = "mails")
+            string mailsTable = "mails",
+            ISupabaseHttpClient claimHttp = null)
         {
             _supabaseUrl = supabaseUrl?.TrimEnd('/') ?? throw new ArgumentNullException(nameof(supabaseUrl));
             _publishableKey = publishableKey ?? throw new ArgumentNullException(nameof(publishableKey));
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
             _mailsTable = SupabaseRestTableRef.Normalize(mailsTable, nameof(mailsTable));
+            _claimHttp = claimHttp ?? _httpClient;
         }
 
         /// <summary>로그인한 사용자의 우편함 메일 목록을 조회합니다.</summary>
@@ -114,79 +118,97 @@ namespace TrueBase.Core.Data
         /// <summary>단일 메일의 보상을 수령 처리합니다. RPC <c>ts_claim_mail_items</c>. 보상 없음이면 빈 목록(no-op).</summary>
         /// <param name="accessToken">현재 로그인 세션의 액세스 토큰. 필수.</param>
         /// <param name="mailId">수령할 메일 UUID. 필수.</param>
+        /// <param name="claimId">받기마다 새로 만드는 UUID. 답을 못 받아 다시 보낼 때는 같은 값 — 서버가 이미 처리했으면 처음 결과를 돌려줍니다.</param>
         /// <param name="clientKeys">게임 처리기가 지급할 키. 그 밖의 보상은 서버가 숫자 칸이나 리스트·딕셔너리 원소에 바로 더하고, 더할 곳이 없으면 받기 전체가 실패합니다. 원소는 <paramref name="elementSpec"/> 표에 맞는 것만 서버가 지급합니다.</param>
         /// <param name="elementSpec">서버가 지급해도 되는 리스트·딕셔너리 원소 표(<c>DataSchema.GetElementGrantSpec</c>). 비어 있으면 원소 꼴 키는 지급하지 않습니다.</param>
-        public async Task<SupabaseResult<IReadOnlyList<MailItemPayload>>> ClaimMailItemsRpcAsync(
+        internal async Task<MailClaimReply> ClaimMailItemsRpcAsync(
             string accessToken,
             string mailId,
+            string claimId,
             IReadOnlyCollection<string> clientKeys,
             IReadOnlyDictionary<string, object> elementSpec)
         {
-            if (string.IsNullOrWhiteSpace(accessToken))
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Fail(SupabaseErrorCode.AccessTokenEmpty);
-
             if (string.IsNullOrWhiteSpace(mailId))
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Fail("mail_id_empty");
+                return MailClaimReply.Fail("mail_id_empty");
 
-            var url = $"{_supabaseUrl}/rest/v1/rpc/ts_claim_mail_items";
-            var bodyJson = JsonConvert.SerializeObject(new Dictionary<string, object>
+            var id = mailId.Trim();
+            var response = await PostClaimAsync(accessToken, $"{_supabaseUrl}/rest/v1/rpc/ts_claim_mail_items", new Dictionary<string, object>
             {
-                ["p_mail_id"] = mailId.Trim(),
+                ["p_mail_id"] = id,
                 ["p_client_keys"] = clientKeys ?? Array.Empty<string>(),
-                ["p_element_spec"] = elementSpec ?? new Dictionary<string, object>()
+                ["p_element_spec"] = elementSpec ?? new Dictionary<string, object>(),
+                ["p_claim_id"] = claimId
             });
-
-            var response = await _httpClient.SendAsync(
-                method: "POST",
-                url: url,
-                jsonBody: bodyJson,
-                headers: CreateAuthHeaders(accessToken, prefer: null));
-
-            if (response == null)
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Fail(SupabaseErrorCode.NetworkError);
-
-            if (response.IsSuccess == false)
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Fail(
-                    ClaimErrorCode(response, "claim_mail_items"));
-
-            return ParseClaimItemsArray(response.Body);
+            return ToClaimReply(response, "claim_mail_items", body => new[]
+            {
+                new MailClaimBundle { MailId = id, Items = JsonConvert.DeserializeObject<List<MailClaimLineDto>>(body).Select(ToPayload).ToList() }
+            });
         }
 
         /// <summary>수령 가능한 모든 메일의 보상을 한 번에 수령 처리합니다. RPC <c>ts_claim_all_mail_items</c>. 메일별 보상 묶음 목록을 반환합니다.</summary>
         /// <param name="accessToken">현재 로그인 세션의 액세스 토큰. 필수.</param>
         /// <param name="category">수령 대상 분류. null·공백이면 전체 분류.</param>
+        /// <param name="claimId">받기마다 새로 만드는 UUID. <see cref="ClaimMailItemsRpcAsync"/>와 같습니다.</param>
         /// <param name="clientKeys">게임 처리기가 지급할 키. <see cref="ClaimMailItemsRpcAsync"/>와 같습니다.</param>
         /// <param name="elementSpec">원소 표. <see cref="ClaimMailItemsRpcAsync"/>와 같습니다. 원소 키 때문에 지급할 수 없는 우편은 서버가 건너뜁니다.</param>
-        public async Task<SupabaseResult<IReadOnlyList<MailClaimBundle>>> ClaimAllMailItemsRpcAsync(
+        internal async Task<MailClaimReply> ClaimAllMailItemsRpcAsync(
             string accessToken,
             string category,
+            string claimId,
             IReadOnlyCollection<string> clientKeys,
             IReadOnlyDictionary<string, object> elementSpec)
         {
-            if (string.IsNullOrWhiteSpace(accessToken))
-                return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Fail(SupabaseErrorCode.AccessTokenEmpty);
-
-            var url = $"{_supabaseUrl}/rest/v1/rpc/ts_claim_all_mail_items";
-            var bodyJson = JsonConvert.SerializeObject(new Dictionary<string, object>
+            var response = await PostClaimAsync(accessToken, $"{_supabaseUrl}/rest/v1/rpc/ts_claim_all_mail_items", new Dictionary<string, object>
             {
                 ["p_category"] = string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
                 ["p_client_keys"] = clientKeys ?? Array.Empty<string>(),
-                ["p_element_spec"] = elementSpec ?? new Dictionary<string, object>()
+                ["p_element_spec"] = elementSpec ?? new Dictionary<string, object>(),
+                ["p_claim_id"] = claimId
             });
-            var response = await _httpClient.SendAsync(
+            return ToClaimReply(response, "claim_all_mail_items", body => JsonConvert.DeserializeObject<List<ClaimAllMailEntryDto>>(body)
+                .Select(e => new MailClaimBundle
+                {
+                    MailId = e.MailId?.Trim(),
+                    Items = (e.Items ?? new List<MailClaimLineDto>()).Select(ToPayload).ToList()
+                }).ToList());
+        }
+
+        private Task<SupabaseHttpResponse> PostClaimAsync(string accessToken, string url, Dictionary<string, object> body) =>
+            _claimHttp.SendAsync(
                 method: "POST",
                 url: url,
-                jsonBody: bodyJson,
+                jsonBody: JsonConvert.SerializeObject(body),
                 headers: CreateAuthHeaders(accessToken, prefer: null));
 
-            if (response == null)
-                return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Fail(SupabaseErrorCode.NetworkError);
+        private static MailClaimReply ToClaimReply(
+            SupabaseHttpResponse response, string rpcName, Func<string, IReadOnlyList<MailClaimBundle>> parse)
+        {
+            if (response == null || response.StatusCode == 0)
+                return MailClaimReply.Unknown(noAnswer: true);
+            if (response.IsRequestLimited || response.IsDuplicateLogin || response.IsMaintenance || response.IsUpdateRequired)
+                return MailClaimReply.Fail(ClaimErrorCode(response, rpcName));
+            // 서버가 막혔거나(429·5xx) 와이파이 로그인 화면처럼 우리 서버가 답한 것이 아니면 처리됐는지 알 수 없다.
+            if (response.StatusCode == 429 || response.StatusCode >= 500)
+                return MailClaimReply.Unknown();
+            if (!response.IsSuccess)
+                return response.StatusCode == 401 || IsJsonObject(response.Body)
+                    ? MailClaimReply.Fail(ClaimErrorCode(response, rpcName))
+                    : MailClaimReply.Unknown();
 
-            if (response.IsSuccess == false)
-                return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Fail(
-                    ClaimErrorCode(response, "claim_all_mail_items"));
+            try
+            {
+                return MailClaimReply.Success(parse(response.Body));
+            }
+            catch (Exception)
+            {
+                return MailClaimReply.Unknown();
+            }
+        }
 
-            return ParseClaimAllResponse(response.Body);
+        private static bool IsJsonObject(string body)
+        {
+            try { return !string.IsNullOrWhiteSpace(body) && JToken.Parse(body) is JObject; }
+            catch (JsonException) { return false; }
         }
 
         /// <summary>플레이어 자신에게 우편을 보냅니다. RPC <c>ts_mail_send_to_self</c>. 성공하면 새 우편 ID.</summary>
@@ -441,53 +463,6 @@ namespace TrueBase.Core.Data
             GrantedByServer = x.Granted
         };
 
-        private static SupabaseResult<IReadOnlyList<MailItemPayload>> ParseClaimItemsArray(string body)
-        {
-            try
-            {
-                var arr = JsonConvert.DeserializeObject<List<MailClaimLineDto>>(body);
-                if (arr == null)
-                    return SupabaseResult<IReadOnlyList<MailItemPayload>>.Success(Array.Empty<MailItemPayload>());
-
-                var list = arr.Select(ToPayload).ToList();
-
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Success(list);
-            }
-            catch (Exception e)
-            {
-                return SupabaseResult<IReadOnlyList<MailItemPayload>>.Fail("claim_items_parse:" + e.Message);
-            }
-        }
-
-        private static SupabaseResult<IReadOnlyList<MailClaimBundle>> ParseClaimAllResponse(string body)
-        {
-            try
-            {
-                var arr = JsonConvert.DeserializeObject<List<ClaimAllMailEntryDto>>(body);
-                if (arr == null)
-                    return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Success(Array.Empty<MailClaimBundle>());
-
-                var bundles = new List<MailClaimBundle>();
-                foreach (var e in arr)
-                {
-                    var items = (e.Items ?? new List<MailClaimLineDto>()).Select(ToPayload).ToList();
-
-                    bundles.Add(
-                        new MailClaimBundle
-                        {
-                            MailId = e.MailId?.Trim(),
-                            Items = items
-                        });
-                }
-
-                return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Success(bundles);
-            }
-            catch (Exception ex)
-            {
-                return SupabaseResult<IReadOnlyList<MailClaimBundle>>.Fail("claim_all_parse:" + ex.Message);
-            }
-        }
-
         private Mail MapRow(MailRestRow r)
         {
             if (r == null || string.IsNullOrWhiteSpace(r.Id))
@@ -503,6 +478,8 @@ namespace TrueBase.Core.Data
                 AccountId = r.AccountId,
                 UserId = r.UserId,
                 SenderType = r.SenderType ?? string.Empty,
+                SenderAccountId = r.SenderAccountId,
+                SenderName = r.SenderName,
                 BaseTitle = r.Title ?? string.Empty,
                 BaseContent = r.Content ?? string.Empty,
                 BaseLanguage = r.BaseLanguage,
@@ -557,6 +534,12 @@ namespace TrueBase.Core.Data
 
             [JsonProperty("sender_type")]
             public string SenderType { get; set; }
+
+            [JsonProperty("sender_account_id")]
+            public string SenderAccountId { get; set; }
+
+            [JsonProperty("sender_name")]
+            public string SenderName { get; set; }
 
             [JsonProperty("title")]
             public string Title { get; set; }

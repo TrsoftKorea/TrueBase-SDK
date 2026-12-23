@@ -123,7 +123,7 @@ namespace TrueBase.Unity
             var (ok, r) = await SupabaseSDK.TryVerifyGooglePlayPurchaseAsync(token, productId, priceAmount: priceAmount, priceCurrency: priceCurrency, rawReceipt: rawReceipt);
             if (!ok || r == null) return (false, default);
             return (true, new IAPPurchaseResponse {
-                ok               = true,
+                ok               = r.ok,
                 already_verified = r.already_verified,
                 already_granted  = r.already_granted,
                 mailed           = r.mailed,
@@ -136,7 +136,7 @@ namespace TrueBase.Unity
             var (ok, r) = await SupabaseSDK.TryVerifyApplePurchaseAsync(token, productId);
             if (!ok || r == null) return (false, default);
             return (true, new IAPPurchaseResponse {
-                ok               = true,
+                ok               = r.ok,
                 already_verified = r.already_verified,
                 already_granted  = r.already_granted,
                 mailed           = r.mailed,
@@ -163,7 +163,7 @@ namespace TrueBase.Unity
             var (ok, r) = await SupabaseSDK.TryVerifyApplePurchaseLegacyAsync(receipt, productId, rawReceipt: rawReceipt);
             if (!ok || r == null) return (false, default);
             return (true, new IAPPurchaseResponse {
-                ok               = true,
+                ok               = r.ok,
                 already_verified = r.already_verified,
                 already_granted  = r.already_granted,
                 mailed           = r.mailed,

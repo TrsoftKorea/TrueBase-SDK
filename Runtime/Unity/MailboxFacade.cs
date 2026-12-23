@@ -117,26 +117,7 @@ namespace TrueBase.Unity
         /// 처리기도 없고 서버가 더할 곳도 없는 키가 있으면 서버가 받기 전체를 되돌립니다(<c>mail_item_handler_missing</c>).
         /// </summary>
         public Task<SupabaseResult<IReadOnlyList<ClaimResult>>> ClaimMailItemsAsync(string mailId) =>
-            ClaimMailItemsAsync(_sessionGetter?.Invoke(), mailId);
-
-        public async Task<SupabaseResult<IReadOnlyList<ClaimResult>>> ClaimMailItemsAsync(
-            SupabaseSession session,
-            string mailId)
-        {
-            var token = RequireToken(session);
-            if (token == null)
-                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail("auth_not_signed_in");
-
-            var save = SupabaseSDK._userSave;
-            var mark = save?.BeginServerAdd() ?? default;
-
-            var rpc = await _mailbox.ClaimMailItemsRpcAsync(token, mailId, MailItemHandlerRegistry.Keys(), ElementSpec(save));
-            if (!rpc.IsSuccess)
-                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(rpc.ErrorCode ?? "claim_rpc_failed");
-
-            ApplyServerGrants(rpc.Data, save, mark, session.User?.Id);
-            return await DeliverAsync(mailId, rpc.Data);
-        }
+            ClaimAsync($"우편 '{mailId}' 받기", (token, claimId, keys, spec) => _mailbox.ClaimMailItemsRpcAsync(token, mailId, claimId, keys, spec));
 
         /// <summary>
         /// 미수령 보상이 있는 모든 우편의 보상을 일괄 수령합니다. 지급 방식은 <see cref="ClaimMailItemsAsync(string)"/>와 같고,
@@ -144,27 +125,95 @@ namespace TrueBase.Unity
         /// 받지 않은 채 건너뛰고 나머지를 받습니다.
         /// </summary>
         public Task<SupabaseResult<IReadOnlyList<ClaimResult>>> ClaimAllMailItemsAsync(string category = null) =>
-            ClaimAllMailItemsAsync(_sessionGetter?.Invoke(), category);
+            ClaimAsync("우편 전체 받기", (token, claimId, keys, spec) => _mailbox.ClaimAllMailItemsRpcAsync(token, category, claimId, keys, spec));
 
-        public async Task<SupabaseResult<IReadOnlyList<ClaimResult>>> ClaimAllMailItemsAsync(
-            SupabaseSession session,
-            string category = null)
+        private async Task<SupabaseResult<IReadOnlyList<ClaimResult>>> ClaimAsync(
+            string what,
+            Func<string, string, IReadOnlyCollection<string>, IReadOnlyDictionary<string, object>, Task<MailClaimReply>> send)
         {
-            var token = RequireToken(session);
-            if (token == null)
-                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail("auth_not_signed_in");
+            var accountId = SupabaseSDK.CurrentAccountId;
+            if (RequireToken(_sessionGetter?.Invoke()) == null || accountId == null)
+                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(SupabaseErrorCode.NotSignedIn);
 
             var save = SupabaseSDK._userSave;
-            var mark = save?.BeginServerAdd() ?? default;
+            var held = save == null ? null : await save.BeginServerAddAsync();
+            if (save != null && held == null)
+                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(SupabaseErrorCode.UserSaveTimeout);
 
-            var rpc = await _mailbox.ClaimAllMailItemsRpcAsync(token, category, MailItemHandlerRegistry.Keys(), ElementSpec(save));
-            if (!rpc.IsSuccess)
-                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(rpc.ErrorCode ?? "claim_all_rpc_failed");
+            // 다시 보내도 처음과 같은 요청이어야 한다 — 그사이 처리기를 등록하거나 풀어도 서버와 나눠 맡은 몫이 바뀌지 않게.
+            var claimId = Guid.NewGuid().ToString();
+            var keys = MailItemHandlerRegistry.Keys();
+            var spec = ElementSpec(save);
+            Task<MailClaimReply> Send(string token) => send(token, claimId, keys, spec);
 
-            var bundles = rpc.Data ?? Array.Empty<MailClaimBundle>();
-            foreach (var bundle in bundles)
-                ApplyServerGrants(bundle?.Items, save, mark, session.User?.Id);
+            var finishingLater = false;
+            MailClaimReply reply;
+            try
+            {
+                reply = await ServerAddCall.AskAsync(accountId, Send, MailClaimReply.Fail, () => MailClaimReply.Unknown());
+                if (reply.Unsure)
+                {
+                    finishingLater = true;
+                    _ = FinishLaterAsync(accountId, what, Send, save, held);
+                }
+                ApplyServerGrants(reply.Bundles, save, accountId);
+            }
+            finally
+            {
+                if (!finishingLater)
+                    save?.EndServerAdd(held);
+            }
+            if (reply.ErrorCode != null)
+                return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(reply.ErrorCode);
 
+            // 처리기는 게임 코드라 저장·로드를 부를 수 있다 — 세워 둔 것을 푼 뒤에 넘긴다.
+            if (await ReadyToDeliverAsync(what, save, accountId))
+                return await DeliverAsync(reply.Bundles);
+            return SupabaseResult<IReadOnlyList<ClaimResult>>.Fail(SupabaseErrorCode.NotSignedIn);
+        }
+
+        // 처리기에 넘기기 직전에 부른다. 기다리던 로드가 처리기가 준 보상을 서버 값으로 덮지 않게 먼저 끝내고,
+        // 그사이 바뀐 다른 계정에 지급하지 않게 계정을 다시 본다.
+        private static async Task<bool> ReadyToDeliverAsync(string what, IUserSaveOperations save, string accountId)
+        {
+            if (save != null) await save.WaitForLoadsAsync();
+            if (accountId == SupabaseSDK.CurrentAccountId) return true;
+            UnityEngine.Debug.LogWarning($"[Supabase.Mailbox] {what}의 답을 기다리는 사이 계정이 바뀌어 지급 함수를 부르지 않았습니다.");
+            return false;
+        }
+
+        // 답을 못 받은 받기를 뒤에서 끝낸다. 서버가 더한 재화를 게임 안 값에 맞추고, 처리기 몫은 처리기에 넘긴다 — 우편은 이미 받음 처리돼
+        // 있어 여기서 안 넘기면 그 보상은 사라진다.
+        private static async Task FinishLaterAsync(
+            string accountId, string what, Func<string, Task<MailClaimReply>> send, IUserSaveOperations save, string held)
+        {
+            try
+            {
+                MailClaimReply reply;
+                try
+                {
+                    reply = await ServerAddCall.SettleAsync(accountId, what, send);
+                    ApplyServerGrants(reply?.Bundles, save, accountId);
+                }
+                finally
+                {
+                    save?.EndServerAdd(held);
+                }
+                if (reply == null || reply.ErrorCode != null || !await ReadyToDeliverAsync(what, save, accountId))
+                    return;
+
+                var delivered = await DeliverAsync(reply.Bundles);
+                if (!delivered.IsSuccess)
+                    UnityEngine.Debug.LogError($"[Supabase.Mailbox] 답이 늦게 온 {what}의 보상을 지급하지 못했습니다 — {delivered.ErrorCode}");
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogException(e);
+            }
+        }
+
+        private static async Task<SupabaseResult<IReadOnlyList<ClaimResult>>> DeliverAsync(IReadOnlyList<MailClaimBundle> bundles)
+        {
             var aggregated = new List<ClaimResult>();
             foreach (var bundle in bundles)
             {
@@ -178,8 +227,14 @@ namespace TrueBase.Unity
                 if (part.Data != null && part.Data.Count > 0)
                     aggregated.AddRange(part.Data);
             }
-
             return SupabaseResult<IReadOnlyList<ClaimResult>>.Success(aggregated);
+        }
+
+        private static void ApplyServerGrants(IReadOnlyList<MailClaimBundle> bundles, IUserSaveOperations save, string accountAtCall)
+        {
+            if (bundles == null) return;
+            foreach (var bundle in bundles)
+                ApplyServerGrants(bundle?.Items, save, accountAtCall);
         }
 
         /// <summary>우편 1건을 삭제합니다.</summary>
@@ -224,12 +279,10 @@ namespace TrueBase.Unity
         /// </summary>
         /// <param name="lines">받은 보상 목록.</param>
         /// <param name="save">로컬 세이브. 없으면 서버 지급분은 다음 로드에서 들어옵니다.</param>
-        /// <param name="mark">받기 요청을 보내기 직전의 저장 상태.</param>
         /// <param name="accountAtCall">받기를 요청한 계정.</param>
-        private static void ApplyServerGrants(
+        internal static void ApplyServerGrants(
             IReadOnlyList<MailItemPayload> lines,
             IUserSaveOperations save,
-            ServerAddMark mark,
             string accountAtCall)
         {
             // 받는 사이 다른 계정으로 바뀌었으면 그 세이브에 더하지 않는다 — 다음 로드가 서버 값을 가져온다.
@@ -241,13 +294,13 @@ namespace TrueBase.Unity
                 if (line == null || !line.GrantedByServer || string.IsNullOrWhiteSpace(line.Key))
                     continue;
                 // 서버는 원소 표에 맞는 키만 지급하므로 여기서 못 맞추는 일은 없어야 한다. 생기면 지급분이 다음 저장에 덮일 수 있다.
-                if (!save.ApplyServerAdd(line.Key, line.Count, mark))
-                    UnityEngine.Debug.LogError($"[Supabase.Mailbox] 서버가 지급한 '{line.Key}' x{line.Count} 를 게임 안 값에 반영하지 못했습니다. 다시 로드하기 전에 그 데이터 필드를 저장하면 지급분이 사라질 수 있습니다.");
+                if (!save.ApplyServerAdd(line.Key, line.Count))
+                    UnityEngine.Debug.LogError($"[Supabase.UserData] 서버가 지급한 '{line.Key}' x{line.Count} 를 게임 안 값에 반영하지 못했습니다. 다시 로드하기 전에 그 데이터 필드를 저장하면 지급분이 사라질 수 있습니다.");
             }
         }
 
         // 세이브 클래스가 없으면 원소를 맞출 곳이 없다 — 빈 표를 보내 서버가 원소 지급을 하지 않게 한다.
-        private static IReadOnlyDictionary<string, object> ElementSpec(IUserSaveOperations save) =>
+        internal static IReadOnlyDictionary<string, object> ElementSpec(IUserSaveOperations save) =>
             save?.ElementGrantSpec ?? EmptySpec;
 
         private static readonly IReadOnlyDictionary<string, object> EmptySpec = new Dictionary<string, object>();

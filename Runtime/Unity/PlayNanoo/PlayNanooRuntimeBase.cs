@@ -60,6 +60,12 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     private string _nanooWithdrawnAccount;
 
     private const string NanooStorageReadFailedReason = "playnanoo_storage_read_failed";
+    private const string NanooImportFailedReason = "playnanoo_import_failed";
+    private const string SdkSaveReadFailedReason = "user_save_load_failed"; // SupabaseReason.UserSaveLoadFailed 로 읽힌다
+    private const int SdkSaveReadTries = 3;
+    private const int SdkSaveReadRetryMs = 1000;
+    // SyncDataAfterLogin 이 로그인을 멈춘 이유.
+    private string _syncStopReason = NanooStorageReadFailedReason;
     private string   _nanooNickname;       // 나누 로그인 응답의 닉네임. 로그인 후 Supabase 로 옮기고, 변경 실패 시 롤백에 쓴다
     private bool     _applyingNanooNickname;
 
@@ -533,7 +539,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             return sdkResult;
 
         await Supabase.SignOutFullyAsync();
-        return SupabaseResult.Fail(NanooStorageReadFailedReason);
+        return SupabaseResult.Fail(_syncStopReason);
     }
 
     private async Task<SupabaseResult> InterceptSignOutFully(Func<Task<SupabaseResult>> sdkSignOut)
@@ -1580,8 +1586,8 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     /// 로그인 직후 SDK 와 나누 세이브를 맞춥니다. 성공한 갈래에서만 나누 쓰기를 엽니다.
     /// </summary>
     /// <returns>
-    /// 로그인을 계속해도 되면 true. 나누를 못 읽었는데 SDK 행도 없을 때만 false —
-    /// 그대로 진행하면 SDK 에 기본값 행이 생기고, 그 위에서 플레이한 기록이 다음 로그인에 나누 원본을 이긴다.
+    /// 로그인을 계속해도 되면 true. SDK 세이브를 못 읽었거나, 나누 데이터를 옮겨야 하는데 못 옮겼거나, SDK 에 행이 없는데 나누를 못 읽었으면 false —
+    /// 그대로 진행하면 기본값이나 옛 진행 위에서 플레이한 기록이 다음 로그인에 나누의 더 새로운 원본을 이긴다. 나누는 덮이면 되돌릴 수 없다.
     /// </returns>
     private async Task<bool> SyncDataAfterLogin()
     {
@@ -1597,10 +1603,18 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         }
 
         var (ok, hasRow, sdkTime) = await save.NanooLoadWithStateAsync();
+        // 로그인을 멈추면 로그인 화면으로 돌아가므로, 잠깐 끊긴 통신은 여기서 다시 시도해 넘긴다.
+        for (var i = 1; !ok && i < SdkSaveReadTries; i++)
+        {
+            await Task.Delay(SdkSaveReadRetryMs);
+            (ok, hasRow, sdkTime) = await save.NanooLoadWithStateAsync();
+        }
         if (!ok)
         {
-            Debug.LogWarning("[PlayNanooRuntime] SDK 세이브를 읽지 못해 동기화를 건너뜁니다. 이번 로그인에서는 PlayNANOO 에 쓰지 않습니다.");
-            return true;
+            Debug.LogWarning("[PlayNanooRuntime] SDK 세이브를 읽지 못해 로그인을 실패로 돌립니다. 다시 시도하세요 — " +
+                             "어느 쪽이 최신인지 모른 채 진행하면 PlayNANOO 의 더 새로운 데이터를 덮을 수 있습니다.");
+            _syncStopReason = SdkSaveReadFailedReason;
+            return false;
         }
 
         var nanoo = await LoadRawFromNanoo();
@@ -1618,6 +1632,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
                 // 여기서 행을 만들면 유저는 새 게임을 보고, 그 플레이가 다음 로그인에 나누 원본을 이긴다.
                 Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 스토리지를 읽지 못했고 SDK 세이브도 없어 로그인을 실패로 돌립니다. " +
                                  "다시 시도하세요 — 이대로 진행하면 새 게임 데이터가 기존 PlayNANOO 데이터를 덮게 됩니다.");
+                _syncStopReason = NanooStorageReadFailedReason;
                 return false;
             }
 
@@ -1633,6 +1648,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             {
                 Trace("판정: SDK행 없음 + 나누 데이터 있음 → 나누에서 가져옴(이관)");
                 _nanooSyncedThisLogin = await save.NanooPatchFromEmptyAsync(nanoo.Json);
+                if (!_nanooSyncedThisLogin) return StopLoginForFailedImport();
             }
             else
             {
@@ -1643,12 +1659,14 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             return true;
         }
 
+        // SDK 쪽이 기본값뿐인 행이면 시각을 보지 않는다 — 나누의 비교 칸을 읽지 못하면 양쪽이 같은 시각이 되어 빈 행이 원본을 덮는다.
         var nanooTime = save.NanooParseCompareTimestamp(nanoo.Json);
-        if (nanooTime > sdkTime)
+        if (save.NanooServerRowUntouched ? nanoo.HasData : nanooTime > sdkTime)
         {
-            Trace($"판정: 나누가 최신(나누={nanooTime:o} > SDK={sdkTime:o}) → 나누에서 가져옴");
+            Trace($"판정: {(save.NanooServerRowUntouched ? "SDK 에 진행 없음" : "나누가 최신")}(나누={nanooTime:o}, SDK={sdkTime:o}) → 나누에서 가져옴");
             _nanooSyncedThisLogin = await save.NanooPatchFromLastLoadedAsync(nanoo.Json);
-            if (!_nanooSyncedThisLogin) Trace("동기화 실패 — 이번 로그인에서는 나누에 쓰지 않음");
+            // SDK 의 옛 진행으로 들여보내지 않는다 — 그 위에서 저장하면 SDK 가 최신이 되어 다음 로그인에 나누의 새 진행을 덮는다.
+            if (!_nanooSyncedThisLogin) return StopLoginForFailedImport();
         }
         else
         {
@@ -1660,6 +1678,14 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             if (!_nanooSyncedThisLogin) Trace("동기화 실패 — 이번 로그인에서는 나누에 쓰지 않음");
         }
         return true;
+    }
+
+    private bool StopLoginForFailedImport()
+    {
+        Debug.LogError("[PlayNanooRuntime] PlayNANOO 데이터를 SDK 로 옮기지 못해 로그인을 실패로 돌립니다. 이유는 바로 앞의 오류 로그에 있습니다. " +
+                       "PlayNANOO 원본은 그대로이며, 다시 로그인하면 처음부터 다시 옮깁니다.");
+        _syncStopReason = NanooImportFailedReason;
+        return false;
     }
 
     /// <summary>
@@ -1674,9 +1700,20 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         // 부르면 여기로 들어와 원본이 사라지므로, 눈에 띄게 남깁니다.
         Debug.LogWarning("[PlayNanooRuntime] 세이브 삭제 요청 — PlayNANOO 스토리지를 초기값으로 되돌립니다. " +
                          "원본 데이터가 사라집니다.\n호출 경로:\n" + StackTraceUtility.ExtractStackTrace());
+        if (string.IsNullOrEmpty(defaultsJson)) throw new InvalidOperationException("초기값 JSON 을 만들지 못했습니다.");
         SaveToNanoo(defaultsJson);
-        return Task.CompletedTask;
+        return _lastNanooWrite == null ? Task.CompletedTask : ThrowIfNotWritten(_lastNanooWrite);
     }
+
+    // 저장됐는지 알아야 SDK 가 옛 데이터의 부활을 막는 표시를 지울 수 있다. 답이 안 오면 실패로 친다.
+    private static async Task ThrowIfNotWritten(Task<bool> write)
+    {
+        if (await Task.WhenAny(write, Task.Delay(NanooResetWaitMs)) != write || !await write)
+            throw new InvalidOperationException("PlayNANOO 가 저장됐다고 답하지 않았습니다.");
+    }
+
+    private const int NanooResetWaitMs = 5000;
+    private Task<bool> _lastNanooWrite;
 
     // ── PlayNANOO 저장/로드 ───────────────────────────────────────────────────
 
@@ -1721,12 +1758,16 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     protected virtual void SaveToNanoo(string json)
     {
         TraceNanooWrite("SaveToNanoo", json);
+        _lastNanooWrite = null;
         if (string.IsNullOrEmpty(json)) return;
+        var written = new TaskCompletionSource<bool>();
+        _lastNanooWrite = written.Task;
         _plugin.Storage.Save("Data", json, true,
             (status, _, _, _) =>
             {
                 if (status != Configure.PN_API_STATE_SUCCESS)
                     Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 저장 실패");
+                written.TrySetResult(status == Configure.PN_API_STATE_SUCCESS);
             });
     }
 

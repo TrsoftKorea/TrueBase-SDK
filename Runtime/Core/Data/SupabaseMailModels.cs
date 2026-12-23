@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using TrueBase.Core.Common;
 
 namespace TrueBase.Core.Data
 {
@@ -108,6 +109,14 @@ namespace TrueBase.Core.Data
         public string AccountId { get; set; }
         public string UserId { get; set; }
         public string SenderType { get; set; }
+
+        /// <summary>
+        /// 다른 플레이어가 커스텀 함수로 보낸 우편이면 보낸 사람의 계정 ID(<c>auth.users.id</c>). 그 밖의 우편이거나 보낸 사람이 탈퇴했으면 null.
+        /// </summary>
+        public string SenderAccountId { get; set; }
+
+        /// <summary>다른 플레이어가 커스텀 함수로 보낸 우편이면 보낼 때의 닉네임. 닉네임이 없었거나, 그 밖의 우편이거나, 보낸 사람이 탈퇴했으면 null.</summary>
+        public string SenderName { get; set; }
 
         /// <summary>기기 언어의 제목. 그 언어로 쓴 제목이 없으면 영어 제목, 그것도 없으면 기본 언어 제목.</summary>
         public string Title => TitleFor(null);
@@ -245,6 +254,25 @@ namespace TrueBase.Core.Data
     {
         public string MailId { get; set; }
         public IReadOnlyList<MailItemPayload> Items { get; set; }
+    }
+
+    /// <summary>우편 받기의 응답. <see cref="ErrorCode"/>가 null이면 성공입니다.</summary>
+    internal sealed class MailClaimReply : IServerAddReply
+    {
+        public string ErrorCode { get; private set; }
+        public bool Unsure { get; private set; }
+        public bool Unreachable => Unsure;
+        public bool NoAnswer { get; private set; }
+
+        /// <summary>받은 우편별 보상.</summary>
+        public IReadOnlyList<MailClaimBundle> Bundles { get; private set; } = Array.Empty<MailClaimBundle>();
+
+        public static MailClaimReply Success(IReadOnlyList<MailClaimBundle> bundles) => new MailClaimReply { Bundles = bundles };
+
+        public static MailClaimReply Fail(string errorCode) => new MailClaimReply { ErrorCode = errorCode };
+
+        public static MailClaimReply Unknown(bool noAnswer = false) =>
+            new MailClaimReply { ErrorCode = SupabaseErrorCode.NetworkError, Unsure = true, NoAnswer = noAnswer };
     }
 
     /// <summary>전역 지급 함수 레지스트리. 게임은 <c>Supabase.RegisterMailItemHandlers</c>로 등록한다.</summary>

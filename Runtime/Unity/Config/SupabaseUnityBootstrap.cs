@@ -100,11 +100,16 @@ namespace TrueBase.Unity.Config
                 "user_profiles",
                 defaultServerCode: options.DefaultServerCode);
 
+            // 서버가 저장 데이터를 바꾸는 요청(커스텀 함수·우편 받기)은 답을 못 받은 시도를 ServerAddCall 이 세야 해 저절로 다시 보내지 않는다.
+            var sendOnce = new SessionTokenHttpClient(new UnitySupabaseHttpClient(options.TimeoutSeconds, maxRetries: 0), sessionsTable,
+                Application.version, SupabaseSDK.AppPlatform);
+
             EdgeFunctionsService = new SupabaseEdgeFunctionsService(
                 options.ProjectURL,
                 options.PublishableKey,
                 http,
-                json);
+                json,
+                sendOnce);
 
             UserSessionService = new SupabaseUserSessionService(
                 options.ProjectURL,
@@ -131,7 +136,8 @@ namespace TrueBase.Unity.Config
                 options.ProjectURL,
                 options.PublishableKey,
                 http,
-                "mails");
+                "mails",
+                sendOnce);
 
             LeaderboardService = new SupabaseLeaderboardService(
                 options.ProjectURL,

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using TrueBase.Core.Auth;
 using TrueBase.Core.Common;
 using TrueBase.Core.Data;
@@ -418,6 +420,7 @@ namespace TrueBase.Unity
             public const string PlayerReport = "Supabase.Player.Report";
             public const string PublicDataSet = "Supabase.Player.PublicDataSet";
             public const string PublicDataGet = "Supabase.Player.PublicDataGet";
+            public const string FunctionCall = "Supabase.Function.Call";
             public const string MatchLobbyCreate = "Supabase.MatchLobby.Create";
             public const string MatchLobbyInvite = "Supabase.MatchLobby.Invite";
             public const string MatchLobbyRespond = "Supabase.MatchLobby.Respond";
@@ -2268,6 +2271,7 @@ namespace TrueBase.Unity
                 case SupabaseErrorCode.ForbiddenServer:
                 // 본인 우편 — 같은 키로 이미 보냄(한 번만 보내는 우편의 정상 분기)
                 case SupabaseErrorCode.MailAlreadySent:
+                case SupabaseErrorCode.MailSendLimited:
 
                 // 탈퇴 라이프사이클 — 예약 게이트 차단·탈퇴 완료로 재로그인 필요
                 case SupabaseErrorCode.WithdrawalGateBlocked:
@@ -2343,8 +2347,11 @@ namespace TrueBase.Unity
 
                 // 요청 제한 — 막힌 동안 모든 호출이 실패하므로 빨갛게 찍으면 콘솔이 덮인다. 게임은 "잠시 후" 안내만 하면 된다.
                 // 엣지 함수 경로는 "http_429:{본문}" 꼴이라 문자열 case 로 안 잡혀 Reason 으로 본다.
+                // 커스텀 함수의 거절(코드의 판단·횟수·재화)도 뒤에 이유가 붙어 Reason 으로 본다.
                 default:
-                    return SupabaseReasonMap.FromErrorCode(errorCode) == SupabaseReason.RequestLimited;
+                    var reason = SupabaseReasonMap.FromErrorCode(errorCode);
+                    return reason == SupabaseReason.RequestLimited || reason == SupabaseReason.FunctionRejected
+                        || reason == SupabaseReason.FunctionLimitReached || reason == SupabaseReason.FunctionNotEnough;
             }
         }
 
@@ -3656,6 +3663,84 @@ namespace TrueBase.Unity
         {
             var r = await GetPublicDataAsync<T>(accountId);
             return LogAndReturnResult(ApiLogTags.PublicDataGet, r);
+        }
+
+        /// <summary>
+        /// 운영 콘솔에 올린 커스텀 함수를 부르고, 함수가 돌려준 값을 <typeparamref name="T"/>로 받습니다. 밀린 저장을 먼저 보낸 뒤 부르고,
+        /// 함수가 더하거나 뺀 재화는 게임 안 저장 데이터에 바로 반영됩니다. 함수가 실패하면 아무것도 바뀌지 않습니다.
+        /// <para>답을 받지 못하면 <see cref="SupabaseReason.NetworkError"/>입니다. 서버에서는 처리됐을 수 있습니다.
+        /// SDK가 이어서 확인하고, 처리됐으면 재화를 게임 안 저장 데이터에 맞춥니다. 확인하는 동안 저장은 미뤄집니다.</para>
+        /// </summary>
+        /// <param name="name">함수 이름.</param>
+        /// <param name="input">함수에 넘길 값. 클래스나 <c>Dictionary&lt;string, object&gt;</c>로 넘깁니다. 익명 객체는 받지 않습니다. 16KB 까지. (기본값: null)</param>
+        public static async Task<SupabaseFunctionResult<T>> CallFunctionAsync<T>(string name, object input = null)
+        {
+            var reply = await SendFunctionCallAsync(name, input);
+            if (reply.ErrorCode != null)
+                return SupabaseFunctionResult<T>.Fail(reply.ErrorCode, reply.RejectReason);
+
+            try
+            {
+                var empty = reply.Result == null || reply.Result.Type == JTokenType.Null;
+                return SupabaseFunctionResult<T>.Success(empty ? default : reply.Result.ToObject<T>());
+            }
+            catch (Exception e)
+            {
+                return SupabaseFunctionResult<T>.Fail(SupabaseErrorCode.FunctionResultInvalid + ":" + e.Message);
+            }
+        }
+
+        /// <inheritdoc cref="CallFunctionAsync{T}"/>
+        public static async Task<SupabaseFunctionResult<T>> TryCallFunctionAsync<T>(string name, object input = null)
+        {
+            var r = await CallFunctionAsync<T>(name, input);
+            LogApiResult(ApiLogTags.FunctionCall + "." + name, r.IsSuccess, r.ErrorCode, errorOnFail: !IsExpectedFailureReason(r.ErrorCode));
+            return r;
+        }
+
+        /// <summary>
+        /// 운영 콘솔에 올린 커스텀 함수를 부릅니다. 돌려주는 값은 받지 않습니다 — 값이 필요하면 <see cref="CallFunctionAsync{T}"/>를 쓰세요.
+        /// </summary>
+        /// <inheritdoc cref="CallFunctionAsync{T}"/>
+        public static async Task<SupabaseFunctionResult> CallFunctionAsync(string name, object input = null)
+        {
+            var reply = await SendFunctionCallAsync(name, input);
+            return reply.ErrorCode == null
+                ? SupabaseFunctionResult.Success()
+                : SupabaseFunctionResult.Fail(reply.ErrorCode, reply.RejectReason);
+        }
+
+        /// <inheritdoc cref="CallFunctionAsync(string, object)"/>
+        public static async Task<SupabaseFunctionResult> TryCallFunctionAsync(string name, object input = null)
+        {
+            var r = await CallFunctionAsync(name, input);
+            LogApiResult(ApiLogTags.FunctionCall + "." + name, r.IsSuccess, r.ErrorCode, errorOnFail: !IsExpectedFailureReason(r.ErrorCode));
+            return r;
+        }
+
+        private static async Task<GameFunctionReply> SendFunctionCallAsync(string name, object input)
+        {
+            // 서버가 받는 이름의 꼴. 다른 꼴의 함수는 만들 수 없으니 없는 함수다.
+            if (name == null || !System.Text.RegularExpressions.Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_]{0,63}\z"))
+                return GameFunctionReply.Fail(SupabaseErrorCode.FunctionUnavailable);
+
+            JToken value;
+            try
+            {
+                var serializer = JsonSerializer.CreateDefault();
+                serializer.Converters.Add(new NoAnonymousObjects());
+                value = input == null ? null : JToken.FromObject(input, serializer);
+            }
+            catch (Exception e)
+            {
+                return GameFunctionReply.Fail(SupabaseErrorCode.FunctionInputInvalid + ":" + e.Message);
+            }
+
+            var ready = await EnsureReadySessionAsync();
+            if (!ready.IsSuccess)
+                return GameFunctionReply.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn);
+
+            return await Functions.CallGameFunctionAsync(ready.Data?.User?.Id, name, value);
         }
 
         /// <summary>

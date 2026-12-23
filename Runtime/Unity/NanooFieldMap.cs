@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq.Expressions;
 using System.Reflection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 
 namespace TrueBase.Unity
 {
@@ -128,10 +130,13 @@ namespace TrueBase.Unity
             return jo.ToString(Formatting.None);
         }
 
-        /// <summary>등록된 필드만 복원해 플레이나누 JSON을 Row로 역직렬화합니다.</summary>
-        public TRow Deserialize(string json)
+        /// <summary>등록된 필드만 복원해 플레이나누 JSON을 Row로 역직렬화합니다. JSON 에 없는 필드는 Row 의 초기값을 유지합니다.</summary>
+        public TRow Deserialize(string json) => Deserialize(json, null);
+
+        /// <param name="keep">JSON 에 없는 필드를 채울 Row. null이면 Row 의 초기값.</param>
+        internal TRow Deserialize(string json, TRow keep)
         {
-            var jo = JObject.Parse(json);
+            var jo = ParseRaw(json);
             foreach (var f in _fields)
             {
                 if (!jo.TryGetValue(f.key, out var tok) || tok.Type == JTokenType.Null) continue;
@@ -146,18 +151,62 @@ namespace TrueBase.Unity
                         $"플레이나누 키 '{f.key}'를 UseNanooConverters 의 Field 변환으로 복원하지 못했습니다. 값: {PreviewToken(tok)} — {e.Message}", e);
                 }
             }
-            return ToRowWithFieldDiagnosis(jo);
+            return ToRow(jo, jo.CreateReader, keep);
         }
 
         /// <summary>
-        /// JSON 을 Row 로 바꿉니다. 실패하면 키를 하나씩 따로 바꿔 보고 실패한 키·값·대상 타입을 예외 메시지에 담습니다.
+        /// 날짜처럼 생긴 글자를 날짜로 바꾸지 않고 읽습니다. 바꾸면 시간대가 떨어져 나가 비교 시각이 기기 시간대만큼 틀어지고,
+        /// 기기 언어에 따라서는 읽지 못합니다.
+        /// </summary>
+        internal static JObject ParseRaw(string json)
+        {
+            using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+            return JObject.Load(reader);
+        }
+
+        /// <summary>등록한 변환 없이 플레이나누 JSON을 Row로 바꿉니다.</summary>
+        /// <param name="keep">JSON 에 없는 필드를 채울 Row. null이면 Row 의 초기값.</param>
+        internal static TRow FromJson(string json, TRow keep) =>
+            ToRow(ParseRaw(json), () => new JsonTextReader(new StringReader(json)), keep);
+
+        /// <summary>
+        /// JSON 을 Row 로 바꿉니다. 생성된 Row 는 Newtonsoft 가 생성자를 부르지 않아(MemberSerialization.Fields) 그냥 역직렬화하면 JSON 에 없는
+        /// 필드가 초기값이 아니라 null·0 이 됩니다 — 초기값이 든 Row 를 만들어 그 위에 채웁니다. 값이 null 인 필드도 초기값을 씁니다
+        /// (DB 칸이 not null 이면 null 하나 때문에 이관 전체가 거절됩니다). 실패하면 키를 하나씩 따로 바꿔 보고 실패한 키·값·대상 타입을 예외 메시지에 담습니다.
         /// 기본 변환의 예외 메시지에는 키가 빠지는 경우가 있어(Convert 계열 FormatException) 원인 추적이 어렵다.
         /// </summary>
-        internal static TRow ToRowWithFieldDiagnosis(JObject jo)
+        private static TRow ToRow(JObject jo, Func<JsonReader> open, TRow keep)
         {
             try
             {
-                return jo.ToObject<TRow>();
+                // 숫자·날짜 멤버는 null 을 받지 못해 하나만 있어도 전체가 실패한다. 채우기 전에 빼고 초기값으로 둔다.
+                var nulls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prop in jo.Properties())
+                    if (prop.Value.Type == JTokenType.Null) nulls.Add(prop.Name);
+                if (nulls.Count > 0)
+                {
+                    foreach (var name in nulls) jo.Remove(name);
+                    open = jo.CreateReader;
+                }
+
+                var row = new TRow();
+                var serializer = JsonSerializer.CreateDefault();
+                // 기본 동작은 초기값으로 들어 있는 목록 뒤에 덧붙인다.
+                serializer.ObjectCreationHandling = ObjectCreationHandling.Replace;
+                using (var reader = open())
+                    serializer.Populate(reader, row);
+
+                if (keep != null && serializer.ContractResolver.ResolveContract(typeof(TRow)) is JsonObjectContract contract)
+                {
+                    foreach (var p in contract.Properties)
+                    {
+                        if (p.Ignored || !p.Readable || !p.Writable || p.ValueProvider == null) continue;
+                        if (nulls.Contains(p.PropertyName)) continue;
+                        if (!jo.TryGetValue(p.PropertyName, StringComparison.OrdinalIgnoreCase, out _))
+                            p.ValueProvider.SetValue(row, p.ValueProvider.GetValue(keep));
+                    }
+                }
+                return row;
             }
             catch (Exception e)
             {

@@ -198,6 +198,14 @@
         PushNightRequiresAdConsent,
         ProfileNotFound,
         MailItemHandlerFailed,
+        FunctionRejected,
+        FunctionLimitReached,
+        FunctionNotEnough,
+        FunctionUnavailable,
+        FunctionFailed,
+        FunctionInputInvalid,
+        FunctionInputTooLarge,
+        FunctionResultInvalid,
     }
 
     /// <summary>실패 사유 문자열(<see cref="SupabaseResult.ErrorCode"/>)을 <see cref="SupabaseReason"/>로 매핑합니다.</summary>
@@ -386,6 +394,20 @@
             SupabaseErrorCode.PushTokenInvalid => SupabaseReason.PushTokenInvalid,
             SupabaseErrorCode.PushNightRequiresAdConsent => SupabaseReason.PushNightRequiresAdConsent,
             SupabaseErrorCode.ProfileNotFound => SupabaseReason.ProfileNotFound,
+            SupabaseErrorCode.FunctionRejected => SupabaseReason.FunctionRejected,
+            SupabaseErrorCode.FunctionLimitReached => SupabaseReason.FunctionLimitReached,
+            SupabaseErrorCode.FunctionNotEnough => SupabaseReason.FunctionNotEnough,
+            SupabaseErrorCode.FunctionUnavailable => SupabaseReason.FunctionUnavailable,
+            SupabaseErrorCode.FunctionFailed => SupabaseReason.FunctionFailed,
+            SupabaseErrorCode.FunctionInputInvalid => SupabaseReason.FunctionInputInvalid,
+            SupabaseErrorCode.FunctionInputTooLarge => SupabaseReason.FunctionInputTooLarge,
+            SupabaseErrorCode.FunctionResultInvalid => SupabaseReason.FunctionResultInvalid,
+            // 커스텀 함수 — 뒤에 거절 이유·횟수 이름·데이터 필드·변환 오류가 붙는다. 이유는 게임이 정한 글자라 아래의 포함 검사보다 먼저 가른다.
+            _ when errorCode.StartsWith(SupabaseErrorCode.FunctionRejected + ":", System.StringComparison.Ordinal) => SupabaseReason.FunctionRejected,
+            _ when errorCode.StartsWith(SupabaseErrorCode.FunctionLimitReached + ":", System.StringComparison.Ordinal) => SupabaseReason.FunctionLimitReached,
+            _ when errorCode.StartsWith(SupabaseErrorCode.FunctionNotEnough + ":", System.StringComparison.Ordinal) => SupabaseReason.FunctionNotEnough,
+            _ when errorCode.StartsWith(SupabaseErrorCode.FunctionInputInvalid + ":", System.StringComparison.Ordinal) => SupabaseReason.FunctionInputInvalid,
+            _ when errorCode.StartsWith(SupabaseErrorCode.FunctionResultInvalid + ":", System.StringComparison.Ordinal) => SupabaseReason.FunctionResultInvalid,
             // 요청 제한은 서버 함수 밖의 경로(엣지 함수·표 요청)에서 "http_429:{...request_limited...}" 처럼 섞여 온다.
             string s when s.Contains(SupabaseErrorCode.RequestLimited) => SupabaseReason.RequestLimited,
             // 뒤에 변환 오류 원문이 붙는다(원문은 ErrorCode 로 읽는다).
