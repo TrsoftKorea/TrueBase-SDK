@@ -67,6 +67,11 @@ namespace TrueBase.Unity
             Func<string, string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> interceptor) =>
             SupabaseSDK.RegisterIAPAppleInterceptor(interceptor);
 
+        /// <inheritdoc cref="SupabaseSDK.RegisterIAPAppleJwsInterceptor"/>
+        public static void RegisterIAPAppleJwsInterceptor(
+            Func<string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> interceptor) =>
+            SupabaseSDK.RegisterIAPAppleJwsInterceptor(interceptor);
+
         /// <inheritdoc cref="SupabaseSDK.RegisterIAPGoogleInterceptor"/>
         public static void RegisterIAPGoogleInterceptor(
             Func<string, string, long, string, string, Func<Task<SupabaseResult<GooglePlayPurchaseResponse>>>, Task<SupabaseResult<GooglePlayPurchaseResponse>>> interceptor) =>

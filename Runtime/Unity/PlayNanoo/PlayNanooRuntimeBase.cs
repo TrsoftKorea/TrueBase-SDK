@@ -169,6 +169,16 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         => _plugin.IAP.IOS(receipt, productId, currency, (float)price,
             async (s, errorMessage, _, values) => await callback(s, errorMessage, values));
 
+#if TRUEBASE_PLAYNANOO_SK2
+    /// <summary>PlayNANOO iOS StoreKit 2 결제 검증 호출. 통화와 금액은 PlayNANOO 서버가 서명된 거래에서 읽습니다.</summary>
+    /// <param name="jws">StoreKit 2 서명된 거래(jwsRepresentation).</param>
+    protected virtual void NanooIAPIOSJws(
+        string jws, string productId,
+        Func<string, string, Dictionary<string, object>, Task> callback)
+        => _plugin.IAP.IOS_JWS(jws, productId,
+            async (s, errorMessage, _, values) => await callback(s, errorMessage, values));
+#endif
+
     /// <summary>
     /// PlayNANOO Android IAP 검증 호출. callback(status, errorMessage, values)로 결과를 반환합니다.
     /// 구/신버전 PlayNANOO 모두 동일 API이므로 일반적으로 override 불필요합니다.
@@ -227,12 +237,36 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         // 브라우저 로그인은 토큰이 앱을 거치지 않아 나누를 함께 로그인시킬 수 없다.
         SupabaseBridge.RegisterNanooAppleAndroidIdToken(RequestAppleIdTokenAsync);
 
-        // IAP: PlayNanooRuntime이 있으면 SK1을 강제하고 PlayNanoo IAP를 인터셉터로 등록합니다.
-#if UNITY_IAP_V5_1 && UNITY_IOS
+        RegisterIapInterceptors();
+    }
+
+    /// <summary>
+    /// 결제 검증이 PlayNANOO 를 먼저 거치게 합니다. iOS 는 PlayNANOO SDK 가 StoreKit 2 검증(IAP.IOS_JWS)을 가졌으면 StoreKit 2 를 쓰고,
+    /// 없으면 StoreKit 1 로 고정합니다. Unity IAP 5.2 미만도 StoreKit 1 입니다 — iOS 26.2 이상에서 끝나지 않은 StoreKit 2 결제가
+    /// 앱을 다시 켜도 오지 않아(5.2.0 에서 고침) 돈만 내고 못 받게 됩니다. 심볼 TRUEBASE_PLAYNANOO_SK2 는 Editor/IAPDefineSync.cs 가 PlayNANOO DLL 을 보고 켭니다.
+    /// </summary>
+    private void RegisterIapInterceptors()
+    {
+#if UNITY_IOS
         // 네임스페이스가 UnityEngine.Purchasing 이 아니다 — StoreKitSelector 는 Purchasing.Utilities 에 있다.
+#if TRUEBASE_PLAYNANOO_SK2 && UNITY_IAP_V5_2
+        if (forceStoreKit1) Purchasing.Utilities.StoreKitSelector.forceStoreKit1 = true;
+#elif UNITY_IAP_V5_1
         Purchasing.Utilities.StoreKitSelector.forceStoreKit1 = true;
-#elif UNITY_IOS
-        Debug.LogError("[PlayNanooRuntime] Unity IAP 5.0.x에서는 iOS 15+에서 PlayNanoo IAP가 작동하지 않습니다. Unity IAP 5.1+로 업그레이드하세요.");
+#else
+        Debug.LogError("[PlayNanooRuntime] Unity IAP 5.0.x에서는 iOS 결제가 안전하게 처리되지 않습니다. Unity IAP를 5.2 이상으로 올리세요.");
+#endif
+#endif
+
+#if TRUEBASE_PLAYNANOO_SK2
+        SupabaseBridge.RegisterIAPAppleJwsInterceptor(async (jws, productId, sdkVerify) =>
+        {
+            var (status, errorMessage, values) = await CallNanooWithTokenRetryAsync(
+                cb => NanooIAPIOSJws(jws, productId, cb), "iOS 결제 검증(StoreKit 2)");
+            if (!NanooIAPPassed("iOS", productId, JwsTransactionId(jws), status, errorMessage, values))
+                return SupabaseResult<AppleIAPPurchaseResponse>.Fail("playnanoo_iap_ios_failed");
+            return await sdkVerify();
+        });
 #endif
 
         // rawReceipt(유니티 영수증 원문)를 넘긴다. PlayNANOO iOS 검증(/iap/.../unity/ios)은 SK1 Payload 가 아니라 영수증 전체를 받는다
@@ -242,7 +276,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             var toNanoo = rawReceipt ?? receipt;
             var (status, errorMessage, values) = await CallNanooWithTokenRetryAsync(
                 cb => NanooIAPIOS(toNanoo, productId, string.Empty, 0d, cb), "iOS 결제 검증");
-            if (!NanooIAPPassed("iOS", productId, toNanoo, status, errorMessage, values))
+            if (!NanooIAPPassed("iOS", productId, ReceiptTransactionId(toNanoo), status, errorMessage, values))
                 return SupabaseResult<AppleIAPPurchaseResponse>.Fail("playnanoo_iap_ios_failed");
             return await sdkVerify();
         });
@@ -252,7 +286,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         {
             var (status, errorMessage, values) = await CallNanooWithTokenRetryAsync(
                 cb => NanooIAPAndroid(rawReceipt, cb), "Android 결제 검증");
-            if (!NanooIAPPassed("Android", productId, rawReceipt, status, errorMessage, values))
+            if (!NanooIAPPassed("Android", productId, ReceiptTransactionId(rawReceipt), status, errorMessage, values))
                 return SupabaseResult<GooglePlayPurchaseResponse>.Fail("playnanoo_iap_android_failed");
             return await sdkVerify();
         });
@@ -813,9 +847,8 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     /// 결제가 대기로 남아 앱을 켤 때마다 같은 20005 를 받는다. 지급 여부와 중복 지급 방지는 우리 서버가 판단한다.
     /// </summary>
     private static bool NanooIAPPassed(
-        string platform, string productId, string receipt, string status, string errorMessage, Dictionary<string, object> values)
+        string platform, string productId, string transactionId, string status, string errorMessage, Dictionary<string, object> values)
     {
-        var transactionId = ReceiptTransactionId(receipt);
         if (status == Configure.PN_API_STATE_SUCCESS)
         {
             Debug.Log($"[PlayNanooRuntime] PlayNANOO {platform} 결제 검증 통과 — product: {productId}, transaction: {transactionId}");
@@ -844,6 +877,21 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         var id = m.Groups[1].Value;
         return id.Length > 40 ? id.Substring(0, 12) + "…" : id;
     }
+
+#if TRUEBASE_PLAYNANOO_SK2
+    /// <summary>StoreKit 2 서명된 거래의 거래 번호. 로그에만 쓰므로 서명은 보지 않고, 못 읽으면 "(없음)".</summary>
+    private static string JwsTransactionId(string jws)
+    {
+        try
+        {
+            var body = jws.Split('.')[1].Replace('-', '+').Replace('_', '/');
+            var json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body.PadRight((body.Length + 3) / 4 * 4, '=')));
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"transactionId\"\\s*:\\s*\"([^\"]+)\"");
+            return m.Success ? m.Groups[1].Value : "(없음)";
+        }
+        catch { return "(없음)"; }
+    }
+#endif
 
     /// <summary>
     /// PlayNANOO 결제 검증 실패를 사유까지 남깁니다. 이게 없으면 SDK 로그에는
@@ -1485,6 +1533,12 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         PlayerPrefs.DeleteKey(NanooRefreshTokenKey);
         PlayerPrefs.Save();
     }
+
+    // ── 결제 설정 ─────────────────────────────────────────────────────────────
+
+    [Header("결제")]
+    [Tooltip("켜면 iOS 결제를 StoreKit 1로만 합니다. StoreKit 2는 플레이나누 SDK 5.0.0.8 이상과 Unity IAP 5.2 이상이 있어야 쓰며, 없으면 꺼 두어도 StoreKit 1을 씁니다.")]
+    [SerializeField] private bool forceStoreKit1;
 
     // ── 진단 로그 ─────────────────────────────────────────────────────────────
 

@@ -134,6 +134,8 @@ namespace TrueBase.Unity
         // 인자 순서: receipt(SK1 base64 Payload), productId, rawReceipt(유니티 영수증 원문), sdkVerify.
         // PlayNANOO iOS 검증(/iap/.../unity/ios)은 Payload 가 아니라 원문을 받는다 — Payload 만 넘기면 20004 로 거절된다.
         internal static Func<string, string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> _interceptIAPApple;
+        // StoreKit 2 결제. 인자 순서: jws(서명된 거래), productId, sdkVerify. 나누 SDK 가 StoreKit 2 를 지원할 때만 등록된다.
+        internal static Func<string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> _interceptIAPAppleJws;
         // 인자 순서: purchaseToken, productId, priceAmount, priceCurrency, rawReceipt, sdkVerify.
         // rawReceipt(유니티 영수증 원문)까지 주는 이유는, 외부 결제 서버가 토큰이 아니라 영수증 전체를
         // 받는 경우가 있기 때문이다 — PlayNANOO 가 그렇다. 토큰만 넘기면 "영수증을 못 찾았다"로 거절된다.
@@ -143,6 +145,11 @@ namespace TrueBase.Unity
         public static void RegisterIAPAppleInterceptor(
             Func<string, string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> interceptor)
             => _interceptIAPApple = interceptor;
+
+        /// <summary>PlayNANOO StoreKit 2 결제 인터셉터를 등록합니다. PlayNANOO 이관 브릿지 전용.</summary>
+        public static void RegisterIAPAppleJwsInterceptor(
+            Func<string, string, Func<Task<SupabaseResult<AppleIAPPurchaseResponse>>>, Task<SupabaseResult<AppleIAPPurchaseResponse>>> interceptor)
+            => _interceptIAPAppleJws = interceptor;
 
         /// <summary>PlayNANOO IAP 인터셉터를 등록합니다. PlayNANOO 이관 브릿지 전용.</summary>
         public static void RegisterIAPGoogleInterceptor(
@@ -194,6 +201,7 @@ namespace TrueBase.Unity
             _interceptLinkGoogleWithIdToken                   = null;
             _interceptLinkAppleWithIdToken                    = null;
             _interceptIAPApple  = null;
+            _interceptIAPAppleJws = null;
             _interceptIAPGoogle = null;
             _nanooResetStorage  = null;
             _nanooAppleAndroidIdToken = null;
@@ -4580,6 +4588,10 @@ namespace TrueBase.Unity
                 product_id = productId,
                 bundle_id  = bundleId ?? UnityEngine.Application.identifier,
             };
+
+            if (_interceptIAPAppleJws != null)
+                return await _interceptIAPAppleJws(jwsToken, productId,
+                    () => Functions.InvokeAsync<AppleIAPPurchaseResponse>(_purchaseVerifyAppleFunctionName, req, requireAuth: true));
 
             return await Functions.InvokeAsync<AppleIAPPurchaseResponse>(
                 _purchaseVerifyAppleFunctionName, req, requireAuth: true);

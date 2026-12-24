@@ -29,6 +29,9 @@ namespace TrueBase.Editor
             // DLL 목록으로 본다 — PlayNANOO 를 지우면 그 컴파일이 실패해 새 도메인이 안 뜨고, 옛 도메인에는 지운 DLL 이
             // 아직 불러와져 있어 타입으로는 "있다"가 된다. DLL 이름은 플랫폼마다 다르다(PlayNANOOEditor·Android·iOS).
             ("TRUEBASE_PLAYNANOO", PrecompiledPrefix + "PlayNANOO"),
+
+            // PlayNANOO 5.0.0.8 부터 있는 StoreKit 2 결제 확인 함수. 옛 SDK 에서 부르면 컴파일이 깨지므로 DLL 에 그 이름이 있을 때만 켠다.
+            ("TRUEBASE_PLAYNANOO_SK2", PrecompiledPrefix + "PlayNANOO:IOS_JWS"),
         };
 
         private const string PrecompiledPrefix = "dll:";
@@ -62,6 +65,9 @@ namespace TrueBase.Editor
 
         private static void Sync()
         {
+            // 나누 DLL 을 읽어 보는 항목이 있어 빌드 대상마다 되풀이하지 않고 한 번만 판정한다.
+            var wanted = Array.ConvertAll(Mirrored, m => TypeExists(m.ProbeType));
+
             // 값이 아니라 이름으로 돈다. iOS(4)는 옛 이름 iPhone 과 값이 같아 값의 ToString() 이 Obsolete 인 "iPhone" 으로
             // 나오고, 값으로 돌면 iOS 가 통째로 건너뛰어져 iOS 에만 심볼이 안 들어갔다(SDK Host 에서 확인, 2026-09-29).
             foreach (var name in Enum.GetNames(typeof(BuildTargetGroup)))
@@ -86,9 +92,10 @@ namespace TrueBase.Editor
                     current.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
 
                 var changed = false;
-                foreach (var (symbol, probeType) in Mirrored)
+                for (var i = 0; i < Mirrored.Length; i++)
                 {
-                    var shouldDefine = TypeExists(probeType);
+                    var symbol       = Mirrored[i].Symbol;
+                    var shouldDefine = wanted[i];
                     var has          = defines.Contains(symbol);
 
                     if (shouldDefine == has) continue;
@@ -106,17 +113,27 @@ namespace TrueBase.Editor
             }
         }
 
-        // "dll:이름" 이면 프로젝트의 DLL 중 그 이름으로 시작하는 것이 있는지, 아니면 "타입, 어셈블리" 가 불러와졌는지.
+        // "dll:이름" 이면 프로젝트의 DLL 중 그 이름으로 시작하는 것이 있는지, "dll:이름:멤버" 면 그 파일 안에 멤버 이름이 있는지,
+        // 아니면 "타입, 어셈블리" 가 불러와졌는지.
         private static bool TypeExists(string probe)
         {
             if (!probe.StartsWith(PrecompiledPrefix))
                 return Type.GetType(probe) != null;
-            var prefix = probe.Substring(PrecompiledPrefix.Length);
+            var parts  = probe.Substring(PrecompiledPrefix.Length).Split(':');
+            var prefix = parts[0];
+            var member = parts.Length > 1 ? parts[1] : null;
             foreach (var path in UnityEditor.Compilation.CompilationPipeline.GetPrecompiledAssemblyPaths(
                          UnityEditor.Compilation.CompilationPipeline.PrecompiledAssemblySources.UserAssembly))
-                if (System.IO.Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (System.IO.Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && (member == null || FileContains(path, member)))
                     return true;
             return false;
+        }
+
+        private static bool FileContains(string path, string ascii)
+        {
+            try { return System.Text.Encoding.ASCII.GetString(System.IO.File.ReadAllBytes(path)).Contains(ascii); }
+            catch { return false; }
         }
     }
 }
