@@ -75,6 +75,11 @@ namespace TrueBase.Editor
                 EditorGUILayout.Space(6);
                 DrawColumnList();
 
+                var publicNames = _editableColumns.Where(c => c.Include && c.IsPublic).Select(c => c.Name).ToList();
+                if (publicNames.Count > 0)
+                    EditorGUILayout.HelpBox("다른 플레이어에게 공개한 필드: " + string.Join(", ", publicNames)
+                        + "\nPublicData 클래스에도 담깁니다.", MessageType.Info);
+
                 EditorGUILayout.Space(8);
                 using (new EditorGUILayout.HorizontalScope())
                 {
@@ -259,7 +264,7 @@ namespace TrueBase.Editor
             {
                 EditorUtility.DisplayProgressBar(DialogTitle, "user_data 필드 목록을 가져오는 중…", 0.4f);
 
-                var json = PostgrestOpenApiUserSaveClass.FetchOpenApiJson(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds);
+                var json = PostgrestOpenApiUserSaveClass.FetchOpenApiJson(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds, out var publicFields);
 
                 var skip = ParseSkip(SkipColumns);
                 var parsed = PostgrestOpenApiUserSaveClass.ParseTableColumns(json, "user_data", skip);
@@ -270,6 +275,8 @@ namespace TrueBase.Editor
                 }
 
                 _warnings = new List<string>(parsed.Warnings);
+                if (publicFields == null && ExistingClassContains(PostgrestOpenApiUserSaveClass.PublicDataClassMark))
+                    _warnings.Add("콘솔 서버에서 공개 필드 목록을 받지 못했습니다. 지금 저장하면 PublicData 클래스가 사라집니다. 필드 목록을 다시 가져오세요.");
 
                 if (parsed.Columns == null || parsed.Columns.Count == 0)
                 {
@@ -292,6 +299,7 @@ namespace TrueBase.Editor
                         Name            = col.Name,
                         FieldName       = col.Name,
                         Comment         = col.Comment,
+                        IsPublic        = publicFields != null && publicFields.Contains(col.Name),
                         DefaultValue    = col.DefaultValue ?? "",
                         TypeIndex       = typeIdx,
                         CustomType      = fromConsole ? col.ClrType : isAmbiguous ? "Dictionary<string, object>" : "",
@@ -634,10 +642,12 @@ namespace TrueBase.Editor
         // 창을 열 때 이미 만든 파일의 선택을 따른다. null 이면 아직 안 읽음.
         private static bool? _protectValues;
 
-        private static bool ExistingClassTurnsProtectOff()
+        private static bool ExistingClassTurnsProtectOff() => ExistingClassContains(PostgrestOpenApiUserSaveClass.ProtectOffMark);
+
+        private static bool ExistingClassContains(string text)
         {
             var path = FindExistingClassAssetPath();
-            return path != null && File.Exists(path) && File.ReadAllText(path).Contains(PostgrestOpenApiUserSaveClass.ProtectOffMark);
+            return path != null && File.Exists(path) && File.ReadAllText(path).Contains(text);
         }
 
         private static void BuildPreviewFromColumns()
@@ -646,7 +656,7 @@ namespace TrueBase.Editor
             foreach (var ec in _editableColumns)
             {
                 if (!ec.Include) continue;
-                cols.Add(new OpenApiColumn(ec.Name, ResolveColumnClrType(ec), ec.Comment, ec.Priority, ec.FieldName, ec.DefaultValue));
+                cols.Add(new OpenApiColumn(ec.Name, ResolveColumnClrType(ec), ec.Comment, ec.Priority, ec.FieldName, ec.DefaultValue, isPublic: ec.IsPublic));
             }
 
             if (cols.Count == 0)
@@ -670,6 +680,15 @@ namespace TrueBase.Editor
                 EditorUtility.DisplayDialog(DialogTitle,
                     "다음 컬럼에 기본값이 없습니다. CSV의 default 열에 기본값을 지정한 뒤 다시 생성하세요:\n\n• "
                     + string.Join("\n• ", defaultMissing), "확인");
+                return;
+            }
+
+            var clashing = PostgrestOpenApiUserSaveClass.NamesTakenByGeneratedClass(cols);
+            if (clashing.Count > 0)
+            {
+                EditorUtility.DisplayDialog(DialogTitle,
+                    "다음 필드는 생성되는 클래스 안의 이름과 겹칩니다. CSV의 필드명 열에 코드에서 쓸 다른 이름을 적은 뒤 다시 생성하세요:\n\n• "
+                    + string.Join("\n• ", clashing), "확인");
                 return;
             }
 
@@ -881,6 +900,8 @@ namespace TrueBase.Editor
             public string            FieldName    = "";
             public string            DefaultValue = "";
             public string            Comment;
+            /// <summary>운영 콘솔에서 다른 플레이어에게 공개로 켠 필드인지. PublicData 클래스에도 담는다.</summary>
+            public bool              IsPublic;
             public bool              Include      = true;
             public int               TypeIndex;
             public bool              IsAmbiguous;

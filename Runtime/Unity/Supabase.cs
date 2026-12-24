@@ -677,13 +677,13 @@ namespace TrueBase.Unity
 
         // ── 공개 데이터 ──
 
-        /// <inheritdoc cref="SupabaseSDK.TrySetPublicDataAsync{T}"/>
-        public static Task<SupabaseResult> SetPublicDataAsync<T>(T data) =>
-            SupabaseSDK.TrySetPublicDataAsync(data);
-
-        /// <inheritdoc cref="SupabaseSDK.TryGetPublicDataAsync{T}"/>
-        public static Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId) =>
+        /// <inheritdoc cref="SupabaseSDK.TryGetPublicDataAsync{T}(string)"/>
+        public static Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId) where T : new() =>
             SupabaseSDK.TryGetPublicDataAsync<T>(accountId);
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetPublicDataAsync{T}(IEnumerable{string})"/>
+        public static Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> GetPublicDataAsync<T>(IEnumerable<string> accountIds) where T : new() =>
+            SupabaseSDK.TryGetPublicDataAsync<T>(accountIds);
 
         // ── 커스텀 함수 ──
 

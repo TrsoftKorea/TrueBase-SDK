@@ -120,14 +120,33 @@ namespace TrueBase.Unity
             return this;
         }
 
-        /// <summary>등록된 필드만 가공해 Row를 플레이나누 JSON으로 직렬화합니다.</summary>
+        /// <summary>등록된 필드만 가공해 Row를 플레이나누 JSON으로 직렬화합니다. 값이 null 인 필드는 Row 의 초기값으로 저장합니다.</summary>
         public string Serialize(TRow row)
         {
-            var jo = JObject.FromObject(row);
+            var jo = ToRaw(row);
             foreach (var f in _fields)
+                // 초기값도 null 이면 넘길 값이 없다. 가공 함수에 null 을 넘기지 않는다.
                 if (jo.TryGetValue(f.key, out var tok) && tok.Type != JTokenType.Null)
                     jo[f.key] = f.toNanoo(tok);
             return jo.ToString(Formatting.None);
+        }
+
+        /// <summary>등록한 변환 없이 Row를 플레이나누 JSON으로 바꿉니다.</summary>
+        internal static string ToJson(TRow row) => ToRaw(row).ToString(Formatting.None);
+
+        // DB 에 값이 없는 칸은 null 로 읽힌다. 플레이나누 데이터를 직접 읽는 이전 버전의 게임은 null 을 읽지 못할 수 있어 초기값으로 채운다 —
+        // 읽는 쪽(ToRow)도 null 을 초기값으로 본다.
+        private static JObject ToRaw(TRow row)
+        {
+            var jo = JObject.FromObject(row);
+            JObject initial = null;
+            foreach (var prop in jo.Properties())
+            {
+                if (prop.Value.Type != JTokenType.Null) continue;
+                initial ??= JObject.FromObject(new TRow());
+                if (initial.TryGetValue(prop.Name, out var value) && value.Type != JTokenType.Null) prop.Value = value.DeepClone();
+            }
+            return jo;
         }
 
         /// <summary>등록된 필드만 복원해 플레이나누 JSON을 Row로 역직렬화합니다. JSON 에 없는 필드는 Row 의 초기값을 유지합니다.</summary>
@@ -146,12 +165,32 @@ namespace TrueBase.Unity
                 }
                 catch (Exception e)
                 {
+                    // 빈 목록은 "" 로 저장되는데 숫자로 되돌리는 변환은 대개 "" 를 읽지 못한다. 초기값을 가공한 글자와 같으면 초기값이다.
+                    if (IsProcessedInitial(f, tok, out var initial))
+                    {
+                        jo[f.key] = initial;
+                        continue;
+                    }
                     // 예외 메시지만으로는 어느 필드인지 알 수 없다("Input string was not in a correct format" 등).
                     throw new FormatException(
                         $"플레이나누 키 '{f.key}'를 UseNanooConverters 의 Field 변환으로 복원하지 못했습니다. 값: {PreviewToken(tok)} — {e.Message}", e);
                 }
             }
             return ToRow(jo, jo.CreateReader, keep);
+        }
+
+        private static bool IsProcessedInitial((string key, Func<JToken, JToken> toNanoo, Func<JToken, JToken> fromNanoo) f, JToken token, out JToken initial)
+        {
+            initial = null;
+            try
+            {
+                return JObject.FromObject(new TRow()).TryGetValue(f.key, out initial) && initial.Type != JTokenType.Null
+                       && JToken.DeepEquals(f.toNanoo(initial), token);
+            }
+            catch
+            {
+                return false; // 게임이 등록한 변환이 초기값을 가공하지 못한다 — 원래 오류를 알린다.
+            }
         }
 
         /// <summary>

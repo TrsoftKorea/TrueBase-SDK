@@ -102,12 +102,19 @@ namespace TrueBase.Editor
         }
 
         /// <summary>user_data 등 테이블 구조가 담긴 PostgREST OpenAPI JSON을 콘솔 서버에서 받습니다.</summary>
-        public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds)
+        public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds) =>
+            FetchOpenApiJson(projectUrl, generatorToken, timeoutSeconds, out _);
+
+        /// <param name="publicFields">운영 콘솔에서 다른 플레이어에게 공개로 켠 유저 데이터 필드. 콘솔 서버가 알려 주지 않았으면 null.</param>
+        public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds, out HashSet<string> publicFields)
         {
             var data = CallConsole(projectUrl, generatorToken, "generator.getOpenApi", timeoutSeconds);
             var json = data?["openApi"]?.Value<string>();
             if (string.IsNullOrWhiteSpace(json))
                 throw new IOException("콘솔 서버가 테이블 구조를 돌려주지 않았습니다.");
+            publicFields = data["publicFields"] is JArray list
+                ? new HashSet<string>(list.Select(x => x.Value<string>()), StringComparer.Ordinal)
+                : null;
             return json;
         }
 
@@ -361,8 +368,49 @@ namespace TrueBase.Editor
             }
 
             AppendSeedDefaultHooks(sb, indent, className, seedHookColumns);
+            AppendPublicDataClass(sb, indent, className, columns.Where(c => c.IsPublic).ToList());
 
             sb.AppendLine(indent + "}");
+        }
+
+        /// <summary>생성되는 클래스 안에 이미 있는 이름이 되는 필드들. 그대로 만들면 컴파일되지 않는다.</summary>
+        internal static List<string> NamesTakenByGeneratedClass(IReadOnlyList<OpenApiColumn> columns)
+        {
+            var taken = new HashSet<string> { "Row", "Instance" };
+            if (columns.Any(c => c.IsPublic)) taken.Add("PublicData");
+            return columns.Where(c => c.Name != "updated_at" && taken.Contains(ToPascalCase(MemberSourceOf(c)))).Select(c => c.Name).ToList();
+        }
+
+        /// <summary>생성 파일에 공개 필드 클래스가 있는지 찾는 글자.</summary>
+        internal const string PublicDataClassMark = "public sealed class PublicData";
+
+        /// <summary>
+        /// 운영 콘솔에서 공개로 켠 필드만 모은 클래스. 다른 플레이어의 값을 읽어 담기만 하므로 저장·변경 감지가 없다.
+        /// 공개 필드(프로퍼티 아님)로 만든다 — IL2CPP 가 코드에서 안 부르는 setter 를 덜어내면 기기에서만 값이 비고, 필드는 읽는 코드가 있으면 남는다.
+        /// </summary>
+        private static void AppendPublicDataClass(StringBuilder sb, string indent, string className, IReadOnlyList<OpenApiColumn> columns)
+        {
+            if (columns.Count == 0) return;
+
+            sb.AppendLine();
+            sb.AppendLine(indent + "    /// <summary>다른 플레이어에게 공개한 필드. Supabase.GetPublicDataAsync&lt;" + className + ".PublicData&gt;(계정 ID)로 읽습니다.</summary>");
+            sb.AppendLine(indent + "    [UnityEngine.Scripting.Preserve]");
+            sb.AppendLine(indent + "    " + PublicDataClassMark);
+            sb.AppendLine(indent + "    {");
+            foreach (var c in columns)
+            {
+                string init = null;
+                if (GeneratorTypeCatalog.IsScalarTypeName(c.ClrType) && !string.IsNullOrWhiteSpace(c.DefaultValue)
+                    && GeneratorTypeCatalog.TryFormatScalarLiteral(c.ClrType, c.DefaultValue, out var literal))
+                    init = " = " + literal;
+                else if (TryGetCollectionInit(c.ClrType, out var collection))
+                    init = " = " + collection;
+
+                if (string.IsNullOrWhiteSpace(c.Comment) == false)
+                    sb.AppendLine(indent + "        /// <summary>" + EscapeXml(c.Comment.Trim()) + "</summary>");
+                sb.AppendLine(indent + "        [JsonProperty(\"" + EscapeCSharpString(c.Name) + "\")] public " + c.ClrType + " " + ToPascalCase(MemberSourceOf(c)) + init + ";");
+            }
+            sb.AppendLine(indent + "    }");
         }
 
         /// <summary>
@@ -686,7 +734,7 @@ namespace TrueBase.Editor
                     && GeneratorTypeCatalog.TryUpgradeClassElementCollection(c.ClrType, out var upgraded))
                     clr = upgraded;
                 clr = FallbackUnrefinedJsonType(clr);
-                list.Add(new OpenApiColumn(c.Name, clr, c.Comment, c.Priority, c.FieldName, c.DefaultValue));
+                list.Add(new OpenApiColumn(c.Name, clr, c.Comment, c.Priority, c.FieldName, c.DefaultValue, isPublic: c.IsPublic));
             }
             return list;
         }
@@ -865,8 +913,9 @@ namespace TrueBase.Editor
         /// <param name="fieldName">C# 필드명 커스터마이즈. null/빈 값이면 컬럼명(<paramref name="name"/>)을 사용.</param>
         /// <param name="defaultValue">기본값(원본 입력). 스칼라면 필드 초기화식으로, Auto 컬렉션이면 <c>[AutoDefault]</c>로 변환. null/빈 값이면 미지정.</param>
         /// <param name="typeFromConsole">타입을 운영 콘솔이 정했는지(칸 설명의 <c>@type</c>). 그러면 생성기 창이 다른 곳의 타입으로 덮지 않습니다.</param>
+        /// <param name="isPublic">운영 콘솔에서 다른 플레이어에게 공개로 켠 필드인지.</param>
         public OpenApiColumn(string name, string clrType, string comment, int priority = 1, string fieldName = null, string defaultValue = null,
-            bool typeFromConsole = false)
+            bool typeFromConsole = false, bool isPublic = false)
         {
             Name            = name;
             ClrType         = clrType;
@@ -875,6 +924,7 @@ namespace TrueBase.Editor
             FieldName       = fieldName;
             DefaultValue    = defaultValue;
             TypeFromConsole = typeFromConsole;
+            IsPublic        = isPublic;
         }
 
         public string Name    { get; }
@@ -888,6 +938,8 @@ namespace TrueBase.Editor
         public string DefaultValue { get; }
         /// <summary>운영 콘솔이 정한 리스트·딕셔너리 타입인지.</summary>
         public bool   TypeFromConsole { get; }
+        /// <summary>다른 플레이어에게 공개한 필드인지.</summary>
+        public bool   IsPublic { get; }
     }
 
     internal sealed class ParseTableResult

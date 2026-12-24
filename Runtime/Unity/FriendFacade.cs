@@ -139,22 +139,22 @@ namespace TrueBase.Unity
             return await _friend.ReportAsync(token, targetAccountId, reasons, memo, chatMessageId);
         }
 
-        public async Task<SupabaseResult> SetPublicDataAsync<T>(T data)
-        {
-            var token = RequireToken(_sessionGetter?.Invoke());
-            if (token == null)
-                return SupabaseResult.Fail(SupabaseErrorCode.NotSignedIn);
-
-            return await _friend.SetPublicDataAsync(token, data);
-        }
-
-        public async Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId)
+        public async Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId) where T : new()
         {
             var token = RequireToken(_sessionGetter?.Invoke());
             if (token == null)
                 return SupabaseResult<PlayerPublicData<T>>.Fail(SupabaseErrorCode.NotSignedIn);
 
             return await _friend.GetPublicDataAsync<T>(token, accountId);
+        }
+
+        public async Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> GetPublicDataAsync<T>(IEnumerable<string> accountIds) where T : new()
+        {
+            var token = RequireToken(_sessionGetter?.Invoke());
+            if (token == null)
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Fail(SupabaseErrorCode.NotSignedIn);
+
+            return await _friend.GetPublicDataAsync<T>(token, accountIds);
         }
 
         /// <summary>세션에서 액세스 토큰을 추출합니다. 세션이 null이거나 토큰이 비어 있으면 null.</summary>

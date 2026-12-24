@@ -513,12 +513,6 @@ namespace TrueBase.Core.Common
         /// <summary>함께 넘긴 채팅 메시지가 없거나 신고 대상이 보낸 메시지가 아닙니다.</summary>
         public const string PlayerReportMessageInvalid = "player_report_message_invalid";
 
-        /// <summary>공개 데이터가 비었거나 JSON 객체로 바뀌지 않는 값입니다.</summary>
-        public const string PublicDataInvalid = "public_data_invalid";
-
-        /// <summary>공개 데이터가 16KB 를 넘습니다.</summary>
-        public const string PublicDataTooLarge = "public_data_too_large";
-
         /// <summary>상대가 떠안고 있는 대기 초대가 상한에 도달했습니다.</summary>
         public const string MatchLobbyInviteLimitReached = "match_lobby_invite_limit_reached";
 

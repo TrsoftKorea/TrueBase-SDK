@@ -418,7 +418,6 @@ namespace TrueBase.Unity
             public const string PlayerBlocksList = "Supabase.Player.BlocksList";
             public const string PlayerBlockedAmong = "Supabase.Player.BlockedAmong";
             public const string PlayerReport = "Supabase.Player.Report";
-            public const string PublicDataSet = "Supabase.Player.PublicDataSet";
             public const string PublicDataGet = "Supabase.Player.PublicDataGet";
             public const string FunctionCall = "Supabase.Function.Call";
             public const string MatchLobbyCreate = "Supabase.MatchLobby.Create";
@@ -3625,31 +3624,11 @@ namespace TrueBase.Unity
         }
 
         /// <summary>
-        /// <c>ts_public_data_set</c> — 다른 플레이어에게 보여 줄 내 공개 데이터를 통째로 바꿉니다. <typeparamref name="T"/>는 게임이 정한
-        /// 꼴이고 JSON 객체로 바뀌어야 합니다. 16KB 까지. 나를 차단한 플레이어에게는 보이지 않습니다.
-        /// </summary>
-        public static async Task<SupabaseResult> SetPublicDataAsync<T>(T data)
-        {
-            var ready = await EnsureReadySessionAsync();
-            if (!ready.IsSuccess)
-                return SupabaseResult.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn);
-
-            return await Friend.SetPublicDataAsync(data);
-        }
-
-        /// <inheritdoc cref="SetPublicDataAsync{T}"/>
-        public static async Task<SupabaseResult> TrySetPublicDataAsync<T>(T data)
-        {
-            var r = await SetPublicDataAsync(data);
-            LogApiResult(ApiLogTags.PublicDataSet, r.IsSuccess, r.ErrorCode, errorOnFail: !IsExpectedFailureReason(r.ErrorCode));
-            return r;
-        }
-
-        /// <summary>
-        /// <c>ts_public_data_get</c> — 플레이어의 공개 데이터와 닉네임을 읽습니다. 써 둔 것이 없으면 빈 객체로 만든 <typeparamref name="T"/>.
+        /// <c>ts_players_public_get</c> — 플레이어의 닉네임과 공개 필드를 읽습니다. 공개 필드는 운영 콘솔 데이터 필드에서 정하고,
+        /// <typeparamref name="T"/>에는 클래스 생성기가 만든 <c>PlayerSave.PublicData</c>를 씁니다. 부를 때마다 서버에서 읽습니다.
         /// 그 플레이어가 나를 차단했거나 탈퇴했으면 <see cref="SupabaseReason.PlayerNotFound"/>로 실패합니다.
         /// </summary>
-        public static async Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId)
+        public static async Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accountId) where T : new()
         {
             var ready = await EnsureReadySessionForReadAsync();
             if (!ready.IsSuccess)
@@ -3658,10 +3637,39 @@ namespace TrueBase.Unity
             return await Friend.GetPublicDataAsync<T>(accountId);
         }
 
-        /// <inheritdoc cref="GetPublicDataAsync{T}"/>
-        public static async Task<SupabaseResult<PlayerPublicData<T>>> TryGetPublicDataAsync<T>(string accountId)
+        /// <inheritdoc cref="GetPublicDataAsync{T}(string)"/>
+        public static async Task<SupabaseResult<PlayerPublicData<T>>> TryGetPublicDataAsync<T>(string accountId) where T : new()
         {
             var r = await GetPublicDataAsync<T>(accountId);
+            if (r.IsSuccess) WarnUnreadPublicFields(r.Data);
+            return LogAndReturnResult(ApiLogTags.PublicDataGet, r);
+        }
+
+        // 값이 기본값으로 바뀐 것이 조용히 지나가지 않게 — 여러 명이 나오면 클래스를 다시 생성하지 않은 것이다.
+        private static void WarnUnreadPublicFields<T>(PlayerPublicData<T> player)
+        {
+            if (player.UnreadFields != null)
+                Debug.LogWarning($"[{ApiLogTags.PublicDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 계정 {player.AccountId}, 필드: {player.UnreadFields}. 필드 타입을 바꿨으면 유저 데이터 클래스를 다시 생성하세요.");
+        }
+
+        /// <summary>
+        /// 여러 플레이어의 닉네임과 공개 필드를 요청 한 번으로 읽습니다. 50명까지. 나를 차단했거나 탈퇴한 플레이어는 결과에서 빠집니다.
+        /// </summary>
+        public static async Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> GetPublicDataAsync<T>(IEnumerable<string> accountIds) where T : new()
+        {
+            var ready = await EnsureReadySessionForReadAsync();
+            if (!ready.IsSuccess)
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn);
+
+            return await Friend.GetPublicDataAsync<T>(accountIds);
+        }
+
+        /// <inheritdoc cref="GetPublicDataAsync{T}(IEnumerable{string})"/>
+        public static async Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> TryGetPublicDataAsync<T>(IEnumerable<string> accountIds) where T : new()
+        {
+            var r = await GetPublicDataAsync<T>(accountIds);
+            if (r.IsSuccess)
+                foreach (var player in r.Data) WarnUnreadPublicFields(player);
             return LogAndReturnResult(ApiLogTags.PublicDataGet, r);
         }
 

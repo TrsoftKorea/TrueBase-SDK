@@ -277,56 +277,95 @@ namespace TrueBase.Core.Data
         // 공개 데이터
         // -------------------------------------------------------------------
 
-        /// <summary>내 공개 데이터를 통째로 바꿉니다. <paramref name="data"/>는 JSON 객체로 바뀌는 값이어야 하고 16KB 까지.</summary>
-        public async Task<SupabaseResult> SetPublicDataAsync<T>(string accessToken, T data)
+        /// <summary>한 번에 읽을 수 있는 플레이어 수. 서버(<c>ts_players_public_get</c>)와 같다.</summary>
+        private const int MaxPublicDataPlayers = 50;
+
+        // 날짜 꼴 글자를 날짜로 바꾸지 않는다 — 글자 필드에 담으면 모양이 달라진다.
+        private static readonly JsonSerializerSettings PublicDataSettings = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
+
+        private sealed class PublicDataRow
         {
-            JToken token;
+            [JsonProperty("account_id")] public string AccountId;
+            [JsonProperty("display_name")] public string Name;
+            [JsonProperty("data")] public JObject Data;
+        }
+
+        /// <summary>
+        /// 여러 플레이어의 닉네임과 공개 필드를 읽습니다. 50명까지. 없는 계정과 나를 차단한 계정은 결과에서 빠지고 순서는 넘긴 순서입니다.
+        /// </summary>
+        public async Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> GetPublicDataAsync<T>(string accessToken, IEnumerable<string> accountIds)
+            where T : new()
+        {
+            var ids = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (accountIds != null)
+                foreach (var id in accountIds)
+                    if (!string.IsNullOrWhiteSpace(id) && seen.Add(id.Trim()))
+                        ids.Add(id.Trim());
+            if (ids.Count == 0)
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Success(new List<PlayerPublicData<T>>());
+            if (ids.Count > MaxPublicDataPlayers)
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Fail(SupabaseErrorCode.PlayerIdsTooMany);
+
+            var body = JsonConvert.SerializeObject(new Dictionary<string, object> { ["p_account_ids"] = ids });
+            var r = await CallRpcAsync(accessToken, "ts_players_public_get", body);
+            if (!r.IsSuccess)
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Fail(r.ErrorCode);
+
             try
             {
-                token = data == null ? null : JToken.FromObject(data);
+                var rows = JsonConvert.DeserializeObject<List<PublicDataRow>>(r.Data, PublicDataSettings) ?? new List<PublicDataRow>();
+                var list = new List<PlayerPublicData<T>>(rows.Count);
+                foreach (var row in rows)
+                {
+                    var item = new PlayerPublicData<T> { AccountId = row.AccountId, Name = row.Name ?? string.Empty };
+                    item.Data = ReadPublicFields<T>(row.Data, out item.UnreadFields);
+                    list.Add(item);
+                }
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Success(list);
             }
             catch (Exception e)
             {
-                return SupabaseResult.Fail("public_data_serialize:" + e.Message);
+                return SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>.Fail("public_data_parse:" + e.Message);
             }
-            if (token == null || token.Type != JTokenType.Object)
-                return SupabaseResult.Fail(SupabaseErrorCode.PublicDataInvalid);
-
-            var body = JsonConvert.SerializeObject(new Dictionary<string, object> { ["p_data"] = token });
-            var r = await CallRpcAsync(accessToken, "ts_public_data_set", body);
-            return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
         }
 
-        /// <summary>다른 플레이어(또는 나)의 공개 데이터를 읽습니다. 그 플레이어가 나를 차단했으면 <c>player_not_found</c>.</summary>
+        /// <summary>한 플레이어의 닉네임과 공개 필드를 읽습니다. 없는 계정이거나 나를 차단했으면 <c>player_not_found</c>.</summary>
         public async Task<SupabaseResult<PlayerPublicData<T>>> GetPublicDataAsync<T>(string accessToken, string accountId)
+            where T : new()
         {
             if (string.IsNullOrWhiteSpace(accountId))
                 return SupabaseResult<PlayerPublicData<T>>.Fail(SupabaseErrorCode.PlayerTargetRequired);
 
-            var body = JsonConvert.SerializeObject(new Dictionary<string, object> { ["p_account_id"] = accountId.Trim() });
-            var r = await CallRpcAsync(accessToken, "ts_public_data_get", body);
+            var r = await GetPublicDataAsync<T>(accessToken, new[] { accountId });
             if (!r.IsSuccess)
                 return SupabaseResult<PlayerPublicData<T>>.Fail(r.ErrorCode);
+            return r.Data.Count == 0
+                ? SupabaseResult<PlayerPublicData<T>>.Fail(SupabaseErrorCode.PlayerNotFound)
+                : SupabaseResult<PlayerPublicData<T>>.Success(r.Data[0]);
+        }
 
-            try
+        // 저장된 값이 없는(null) 필드는 뺀다 — 숫자 칸이면 읽기가 통째로 실패하고, 리스트 칸이면 빈 리스트가 null 로 바뀐다.
+        // 형식이 맞지 않는 필드도 뺀다 — 조작한 앱이 이상한 값을 저장한 한 사람 때문에 함께 읽은 모두가 실패하지 않게.
+        private static T ReadPublicFields<T>(JObject data, out string unreadFields) where T : new()
+        {
+            unreadFields = null;
+            if (data == null)
+                return new T();
+            foreach (var p in new List<JProperty>(data.Properties()))
+                if (p.Value.Type == JTokenType.Null)
+                    p.Remove();
+            try { return data.ToObject<T>(); }
+            catch (Exception) { }
+
+            var unread = new List<string>();
+            foreach (var p in new List<JProperty>(data.Properties()))
             {
-                var row = JObject.Parse(r.Data);
-                var dataToken = row["data"];
-                var updated = row["updated_at"];
-                return SupabaseResult<PlayerPublicData<T>>.Success(new PlayerPublicData<T>
-                {
-                    AccountId = (string)row["account_id"],
-                    Name = (string)row["display_name"] ?? string.Empty,
-                    Data = dataToken == null || dataToken.Type == JTokenType.Null
-                        ? new JObject().ToObject<T>()
-                        : dataToken.ToObject<T>(),
-                    UpdatedAt = updated == null || updated.Type == JTokenType.Null ? (DateTimeOffset?)null : updated.ToObject<DateTimeOffset>(),
-                });
+                try { new JObject(new JProperty(p)).ToObject<T>(); }
+                catch (Exception) { unread.Add(p.Name); p.Remove(); }
             }
-            catch (Exception e)
-            {
-                return SupabaseResult<PlayerPublicData<T>>.Fail("public_data_parse:" + e.Message);
-            }
+            unreadFields = string.Join(", ", unread);
+            return data.ToObject<T>();
         }
 
         // -------------------------------------------------------------------

@@ -135,18 +135,19 @@ namespace TrueBase.Core.Data
         public DateTimeOffset BlockedAt { get; set; }
     }
 
-    /// <summary>다른 플레이어의 공개 데이터. <typeparamref name="T"/>는 게임이 정한 공개 데이터 꼴.</summary>
+    /// <summary>플레이어의 공개 데이터. <typeparamref name="T"/>는 보통 생성된 <c>PlayerSave.PublicData</c>.</summary>
     public sealed class PlayerPublicData<T>
     {
         public string AccountId { get; set; }
 
+        /// <summary>닉네임. 없으면 빈 문자열.</summary>
         public string Name { get; set; }
 
-        /// <summary>게임이 써 둔 값. 아직 써 둔 것이 없으면 빈 객체에서 만든 <typeparamref name="T"/>(필드는 기본값).</summary>
+        /// <summary>운영 콘솔에서 공개로 켠 필드의 값. 저장된 값이 없거나 형식이 맞지 않는 필드는 <typeparamref name="T"/>의 기본값 그대로입니다.</summary>
         public T Data { get; set; }
 
-        /// <summary>마지막으로 써 둔 시각. 써 둔 적이 없으면 null.</summary>
-        public DateTimeOffset? UpdatedAt { get; set; }
+        /// <summary>형식이 맞지 않아 기본값으로 둔 필드 이름들. 없으면 null. SDK 가 경고 로그에 쓴다.</summary>
+        internal string UnreadFields;
     }
 
     /// <summary><see cref="SupabaseFriendService.ListRequestsAsync"/>의 조회 방향.</summary>

@@ -624,7 +624,7 @@ namespace TrueBase.Unity
         private string NanooSerializeJson(TRow row)
         {
             var map = GetNanooMap();
-            return map != null ? map.Serialize(row) : Newtonsoft.Json.JsonConvert.SerializeObject(row);
+            return map != null ? map.Serialize(row) : NanooFieldMap<TRow>.ToJson(row);
         }
 
         /// <summary>
