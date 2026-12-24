@@ -449,7 +449,7 @@ public sealed class ExampleSupabaseScenarios : MonoBehaviour
 
 // =============================================================================
 // 예제용 유저 저장 클래스.
-// 실제 프로젝트에서는 TrueSoft > Supabase > 유저 데이터 클래스 생성으로 자동 생성하세요.
+// 실제 프로젝트에서는 TrueSoft > TrueBase > 유저 데이터 클래스로 자동 생성하세요.
 // =============================================================================
 
 public sealed class SamplePlayerSave : StaticUserSave<SamplePlayerSave.Row>

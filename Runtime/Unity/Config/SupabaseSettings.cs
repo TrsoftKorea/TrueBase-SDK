@@ -11,7 +11,7 @@ namespace TrueBase.Unity
     /// 런타임에서는 <c>Resources/SupabaseSettings</c> 이름으로 로드되므로 경로·파일명을 맞춰야 합니다.
     /// <see cref="Supabase.SignInWithGoogleAsync()"/> 호출 시 Android는 <see cref="googleWebClientId"/>, iOS는 <see cref="googleIosClientId"/>를 읽습니다.
     /// </remarks>
-    [CreateAssetMenu(fileName = "SupabaseSettings", menuName = "TrueSoft/Supabase/Supabase 설정")]
+    [CreateAssetMenu(fileName = "SupabaseSettings", menuName = "TrueSoft/TrueBase/설정")]
     public sealed class SupabaseSettings : ScriptableObject
     {
         [Header("프로젝트 (필수)")]

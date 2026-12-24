@@ -35,7 +35,7 @@ namespace TrueBase.Editor
         private static string _previewText = "";
         private static Vector2 _previewScroll;
 
-        [MenuItem("TrueSoft/Supabase/클래스 생성/유저 데이터")]
+        [MenuItem("TrueSoft/TrueBase/유저 데이터 클래스", priority = 20)]
         private static void Open()
         {
             var win = GetWindow<UserSaveClassGeneratorWindow>(true, "유저 데이터 클래스 생성", true);

@@ -30,7 +30,7 @@ namespace TrueBase.Editor
         private static Vector2 _rcFieldScroll;
         private static Vector2 _rcPreviewScroll;
 
-        [MenuItem("TrueSoft/Supabase/클래스 생성/원격 설정")]
+        [MenuItem("TrueSoft/TrueBase/원격 설정 클래스", priority = 22)]
         private static void Open()
         {
             var win = GetWindow<RemoteConfigClassGeneratorWindow>(true, "원격 설정 클래스 생성", true);

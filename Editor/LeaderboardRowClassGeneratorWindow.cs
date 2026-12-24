@@ -53,7 +53,7 @@ namespace TrueBase.Editor
             public ColMeta(string name, string clrType) { Name = name; ClrType = clrType; }
         }
 
-        [MenuItem("TrueSoft/Supabase/클래스 생성/리더보드")]
+        [MenuItem("TrueSoft/TrueBase/리더보드 클래스", priority = 21)]
         private static void Open()
         {
             var win = GetWindow<LeaderboardRowClassGeneratorWindow>(true, "리더보드 클래스 생성", true);
@@ -205,7 +205,7 @@ namespace TrueBase.Editor
             var settings = LoadSettings();
             if (settings == null)
             {
-                _listError = "SupabaseSettings.asset 을 찾지 못했습니다. TrueSoft > Supabase > 설정 에셋 만들기 로 먼저 생성하세요.";
+                _listError = "SupabaseSettings.asset 을 찾지 못했습니다. TrueSoft > TrueBase > 설정으로 먼저 생성하세요.";
                 _listLoaded = true;
                 return;
             }
@@ -440,7 +440,7 @@ namespace TrueBase.Editor
             sb.AppendLine("// ts_leaderboard_columns_meta → 리더보드 타입");
             sb.AppendLine("// Leaderboard: " + leaderboardCode);
             sb.AppendLine("// Generated (UTC): " + DateTime.UtcNow.ToString("O"));
-            sb.AppendLine("// Menu: TrueSoft/Supabase/클래스 생성/리더보드");
+            sb.AppendLine("// Menu: TrueSoft/TrueBase/리더보드 클래스");
             sb.AppendLine("// </auto-generated>");
             sb.AppendLine();
             sb.AppendLine("using TrueBase.Core.Data;");

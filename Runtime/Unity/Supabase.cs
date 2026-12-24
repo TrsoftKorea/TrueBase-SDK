@@ -435,7 +435,7 @@ namespace TrueBase.Unity
         // 대상은 코드 문자열이 아니라 생성 클래스 타입으로 지정합니다:
         //   Supabase.SubmitScoreAsync<ArenaLeaderboard>(1250)
         //   Supabase.SubmitScoreAsync(1250, new GuildLeaderboard.Row { ... })
-        // 생성은 TrueSoft > Supabase > 클래스 생성 > 리더보드.
+        // 생성은 TrueSoft > TrueBase > 리더보드 클래스.
 
         /// <inheritdoc cref="SupabaseSDK.TryGetLeaderboardTablesAsync"/>
         public static Task<SupabaseResult<IReadOnlyList<LeaderboardTable>>> GetLeaderboardsAsync() =>

@@ -8,7 +8,7 @@
         /// <summary>콘솔에 그대로 붙여 넣을 수 있는 최소 체크리스트(한국어).</summary>
         public const string InitializationChecklistKo =
             "[Supabase 초기화]\n" +
-            "1) TrueSoft > Supabase > 설정 에셋 만들기\n" +
+            "1) TrueSoft > TrueBase > 설정\n" +
             "2) URL·Publishable 키 입력 후 Assets/Resources/SupabaseSettings.asset 저장\n" +
             "3) 씬에 SupabaseRuntime (메뉴로 추가 가능)";
     }

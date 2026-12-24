@@ -48,7 +48,7 @@ namespace TrueBase.Core.Data
             if (string.IsNullOrWhiteSpace(code))
                 throw new InvalidOperationException(
                     $"{leaderboardType.Name}에 [Leaderboard(\"코드\")]가 없습니다. " +
-                    "TrueSoft > Supabase > 클래스 생성 > 리더보드 로 클래스를 생성하세요.");
+                    "TrueSoft > TrueBase > 리더보드 클래스 로 클래스를 생성하세요.");
 
             code = code.Trim();
             lock (_codeCache) { _codeCache[leaderboardType] = code; }

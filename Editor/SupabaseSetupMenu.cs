@@ -18,7 +18,7 @@ namespace TrueBase.Editor
         private const string AssetName = "SupabaseSettings.asset";
 
         /// <summary><c>Assets/Resources/SupabaseSettings.asset</c>을 만들고(이미 있으면 재사용) 선택·핑합니다.</summary>
-        [MenuItem("TrueSoft/Supabase/설정 에셋 만들기")]
+        [MenuItem("TrueSoft/TrueBase/설정", priority = 0)]
         public static void CreateSettingsAsset()
         {
             var settings = GetOrCreateSettingsAsset();
@@ -30,7 +30,7 @@ namespace TrueBase.Editor
         /// 현재 씬에 <c>SupabaseRuntime</c> 컴포넌트를 가진 오브젝트를 만들고 Settings 에셋을 연결합니다.
         /// 씬에 이미 있으면 새로 만들지 않고 그 오브젝트를 선택만 합니다.
         /// </summary>
-        [MenuItem("TrueSoft/Supabase/씬에 런타임 오브젝트 만들기")]
+        [MenuItem("TrueSoft/TrueBase/런타임 추가", priority = 1)]
         public static void CreateRuntimeObjectInScene()
         {
             var existing = Object.FindFirstObjectByType<SupabaseRuntime>();

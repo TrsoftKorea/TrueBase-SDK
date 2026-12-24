@@ -6,7 +6,7 @@ using UnityEngine;
 /// 리더보드 예제 컴포넌트. SupabaseRuntime이 씬에 있어야 합니다.
 ///
 /// 리더보드 생성은 운영(Retool) 전용입니다 — Retool의 리더보드 페이지에서 코드 <c>arena</c>로 먼저 만들고,
-/// <c>TrueSoft > Supabase > 클래스 생성 > 리더보드</c>로 타입을 생성하세요.
+/// <c>TrueSoft > TrueBase > 리더보드 클래스</c>로 타입을 생성하세요.
 /// 이 샘플은 그 생성 결과와 같은 형태의 <see cref="ArenaLeaderboard"/>를 씁니다.
 ///
 /// 리더보드는 코드 문자열이 아니라 <b>타입</b>으로 지정합니다:

@@ -15,7 +15,7 @@ namespace TrueBase.Unity.Config
     /// 로그인은 자동 실행되지 않습니다. 원하는 타이밍에 <see cref="Supabase.TriggerAutoLoginAsync"/>를 직접 호출하세요.
     /// </summary>
     [DefaultExecutionOrder(-100)]
-    [AddComponentMenu("TrueSoft/Supabase/SupabaseRuntime")]
+    [AddComponentMenu("TrueSoft/TrueBase/SupabaseRuntime")]
     public class SupabaseRuntime : MonoBehaviour
     {
 
