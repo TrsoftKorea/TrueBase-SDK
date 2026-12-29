@@ -15,7 +15,7 @@ namespace TrueBase.Core.Models
         /// </summary>
         public DateTimeOffset? BannedUntil { get; }
 
-        /// <summary>어드민이 작성한 차단 사유 메시지. 설정되지 않은 경우 <see langword="null"/>.</summary>
+        /// <summary>운영자가 작성한 차단 사유 메시지. 설정되지 않은 경우 <see langword="null"/>.</summary>
         public string BanMessage { get; }
 
         /// <summary><see cref="BannedUntil"/>이 <see langword="null"/>인 영구 차단이면 <see langword="true"/>.</summary>

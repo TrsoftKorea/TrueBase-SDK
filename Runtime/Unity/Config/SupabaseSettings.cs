@@ -6,7 +6,7 @@ namespace TrueBase.Unity
     /// Supabase 프로젝트의 "공통 설정값"을 담는 에셋입니다.
     /// </summary>
     /// <remarks>
-    /// 이 에셋은 프로젝트 전역에서 재사용되는 정적 값(서버 주소, 키, REST 테이블명, 기본 옵션)만 정의합니다.
+    /// 이 에셋은 프로젝트 전역에서 재사용되는 정적 값(서버 주소, 키, 기본 옵션)만 정의합니다.
     /// 씬 실행 정책(자동 복원, 폴링 주기 등)은 <see cref="Config.SupabaseRuntime"/>에서 제어합니다.
     /// 런타임에서는 <c>Resources/SupabaseSettings</c> 이름으로 로드되므로 경로·파일명을 맞춰야 합니다.
     /// <see cref="Supabase.SignInWithGoogleAsync()"/> 호출 시 Android는 <see cref="googleWebClientId"/>, iOS는 <see cref="googleIosClientId"/>를 읽습니다.
@@ -14,94 +14,83 @@ namespace TrueBase.Unity
     [CreateAssetMenu(fileName = "SupabaseSettings", menuName = "TrueSoft/TrueBase/설정")]
     public sealed class SupabaseSettings : ScriptableObject
     {
-        [Header("프로젝트 (필수)")]
+        [Header("프로젝트 연결")]
         [Label("Project URL")]
-        [Tooltip("Supabase 대시보드 → Project Settings → API")]
+        [Tooltip("게임이 접속할 서버 주소입니다.")]
         public string projectUrl;
 
         [Label("Publishable Key")]
-        [Tooltip("Supabase 대시보드 → Project Settings → API")]
+        [Tooltip("게임이 서버에 접속할 때 쓰는 공개 키입니다.")]
         public string publishableKey;
 
-        [Header("인증")]
+        [Header("로그인")]
         [Label("Google 웹 클라이언트 ID")]
-        [Tooltip("Google Cloud Console의 웹 애플리케이션 OAuth 클라이언트 ID. Google 로그인 미사용 시 공란.")]
+        [Tooltip("Android의 Google 로그인에 씁니다.")]
         public string googleWebClientId;
 
         [Label("Google iOS 클라이언트 ID")]
-        [Tooltip("Google Cloud Console의 iOS OAuth 클라이언트 ID. iOS에서 Google 로그인을 쓸 때만 입력.")]
+        [Tooltip("iOS의 Google 로그인에 씁니다.")]
         public string googleIosClientId;
 
-        [Header("기본 옵션")]
-        [Label("API 결과 로그 사용")]
-        [Tooltip("Try API 호출 결과를 콘솔에 출력합니다.")]
+        [Header("기본")]
+        [Label("호출 결과 로그")]
+        [Tooltip("SDK 함수의 결과와 1분마다의 저장 요약을 유니티 Console에 남깁니다.")]
         public bool enableApiResultLogs = true;
 
-        [Label("HTTP 타임아웃")]
-        [Tooltip("서버 요청 타임아웃(초).")]
+        [Label("요청 제한 시간")]
+        [Tooltip("요청 하나가 이 시간 안에 답을 받지 못하면 시간 초과로 봅니다.")]
         [Min(1)]
         public int timeoutSeconds = 30;
 
-        [Header("유저 세이브 저장 주기")]
-        [Label("높음 우선순위 쿨다운")]
-        [Tooltip("어디서 바뀌든 빨리 저장해야 하고 드물게 바뀌는 데이터의 저장 대기 시간(초).")]
+        [Header("유저 데이터 저장 주기")]
+        [Label("짧게")]
+        [Tooltip("저장 주기를 「짧게」로 정한 필드가 바뀐 뒤 저장하기까지 기다리는 시간입니다. 여러 곳에서 드물게 바뀌는 값에 씁니다.")]
         [Min(0f)]
         public float urgentSaveCooldownSeconds = 1f;
 
-        [Label("보통 우선순위 쿨다운")]
-        [Tooltip("우선순위를 지정하지 않은 기본 필드의 저장 대기 시간(초).")]
+        [Label("보통")]
+        [Tooltip("저장 주기를 따로 정하지 않은 필드가 바뀐 뒤 저장하기까지 기다리는 시간입니다.")]
         [Min(0f)]
         public float normalSaveCooldownSeconds = 5f;
 
-        [Label("낮음 우선순위 쿨다운")]
-        [Tooltip("방치 보상처럼 자주 바뀌는 데이터의 저장 대기 시간(초).")]
+        [Label("길게")]
+        [Tooltip("저장 주기를 「길게」로 정한 필드가 바뀐 뒤 저장하기까지 기다리는 시간입니다. 방치 보상처럼 자주 바뀌는 값에 씁니다.")]
         [Min(0f)]
         public float lazySaveCooldownSeconds = 30f;
 
-        [Header("우편함")]
-        [Label("메일 기본 만료 일수")]
-        [Tooltip("수신된 메일의 기본 만료 일수.")]
-        [Min(1)]
-        public int defaultMailExpirationDays = 30;
-
-        [Label("우편함 폴링 간격")]
-        [Tooltip("새 메일 확인 주기(초). 0이면 자동 폴링을 사용하지 않습니다.")]
-        [Min(0)]
-        public int mailPollingIntervalSeconds = 0;
-
         [Header("게임 서버")]
         [Label("기본 서버 코드")]
-        [Tooltip("게임 서버 배정에 사용할 기본 server_code.")]
+        [Tooltip("플레이어가 들어갈 서버를 따로 정하지 않았을 때 쓰는 서버입니다.")]
         public string defaultServerCode = "GLOBAL";
 
         [Header("고객센터")]
-        [Label("고객센터 페이지 주소")]
-        [Tooltip("Supabase.OpenCustomerCenterAsync() 가 게임 안 창으로 여는 페이지. 보통 바꾸지 않습니다.")]
+        [Label("고객센터 주소")]
+        [Tooltip("고객센터를 열면 게임 안 창에 보이는 페이지입니다.")]
         public string customerCenterUrl = "https://support.truesoft.kr";
 
         [Header("푸시 알림")]
         [Label("푸시 알림 사용")]
-        [Tooltip("켜면 Android 빌드에 Firebase 푸시 부품이, iOS 빌드에 푸시 권한이 들어갑니다. 끄면 Supabase.RegisterPushAsync() 가 실패합니다.")]
+        [Tooltip("켜면 빌드에 푸시 알림 기능이 들어갑니다. 끄면 기기가 푸시 알림을 받도록 등록할 수 없습니다.")]
         public bool pushEnabled;
 
         [Label("Firebase 프로젝트 ID")]
-        [Tooltip("Firebase 콘솔 › 프로젝트 설정 › 일반의 프로젝트 ID. Android 푸시에 씁니다.")]
+        [Tooltip("Android 푸시 알림에 씁니다.")]
         public string firebaseProjectId = "";
 
         [Label("Firebase Android 앱 ID")]
-        [Tooltip("Firebase 콘솔 › 프로젝트 설정 › 일반 › 내 앱(Android)의 앱 ID. 1:숫자:android:… 꼴.")]
+        [Tooltip("Android 푸시 알림에 씁니다.")]
         public string firebaseAndroidAppId = "";
 
         [Label("Firebase 웹 API 키")]
-        [Tooltip("Firebase 콘솔 › 프로젝트 설정 › 일반의 웹 API 키. google-services.json 의 current_key 와 같습니다.")]
+        [Tooltip("Android 푸시 알림에 씁니다.")]
         public string firebaseApiKey = "";
 
         [Label("Firebase 발신자 ID")]
-        [Tooltip("Firebase 콘솔 › 프로젝트 설정 › 클라우드 메시징의 발신자 ID(숫자).")]
+        [Tooltip("Android 푸시 알림에 씁니다.")]
         public string firebaseSenderId = "";
 
         [Label("Android 알림 아이콘")]
-        [Tooltip("상태 표시줄에 보이는 작은 아이콘. 흰색 이미지에 배경이 투명한 96×96 PNG. 비우면 앱 아이콘이 흰 네모로 보일 수 있습니다.")]
+        [Tooltip("상태 표시줄에 보이는 작은 아이콘입니다. 비우면 흰 네모로 보일 수 있습니다.")]
         public Texture2D pushAndroidIcon;
 
 
@@ -115,8 +104,6 @@ namespace TrueBase.Unity
                 ProjectURL = projectUrl,
                 PublishableKey = publishableKey,
                 TimeoutSeconds = timeoutSeconds,
-                DefaultMailExpirationDays = defaultMailExpirationDays < 1 ? 1 : defaultMailExpirationDays,
-                MailPollingIntervalSeconds = mailPollingIntervalSeconds < 0 ? 0 : mailPollingIntervalSeconds,
                 DefaultServerCode = string.IsNullOrWhiteSpace(defaultServerCode) ? "GLOBAL" : defaultServerCode.Trim(),
             };
         }
@@ -125,9 +112,9 @@ namespace TrueBase.Unity
         private void OnValidate()
         {
             if (string.IsNullOrWhiteSpace(projectUrl))
-                Debug.LogWarning("[SupabaseSettings] projectUrl이 비어 있습니다.", this);
+                Debug.LogWarning("[SupabaseSettings] Project URL이 비어 있습니다.", this);
             if (string.IsNullOrWhiteSpace(publishableKey))
-                Debug.LogWarning("[SupabaseSettings] publishableKey가 비어 있습니다.", this);
+                Debug.LogWarning("[SupabaseSettings] Publishable Key가 비어 있습니다.", this);
         }
 #endif
     }

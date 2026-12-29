@@ -9,7 +9,7 @@ namespace TrueBase.Unity
 {
     /// <summary>
     /// 로그인 세션을 사용하는 리더보드 API.
-    /// 리더보드 정의·컬럼 관리는 운영(Retool) 전용이라 여기에 없습니다.
+    /// 리더보드 정의·필드 관리는 운영 콘솔 전용이라 여기에 없습니다.
     /// </summary>
     internal sealed class LeaderboardFacade
     {

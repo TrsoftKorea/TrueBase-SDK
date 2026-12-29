@@ -23,7 +23,7 @@ namespace TrueBase.Unity.Config
 
         [Header("설정")]
         [Label("설정 에셋")]
-        [Tooltip("SupabaseSettings. 비우면 Resources에서 로드.")]
+        [Tooltip("비우면 Assets/Resources에 있는 SupabaseSettings를 씁니다.")]
         [SerializeField] private SupabaseSettings settings;
 
 

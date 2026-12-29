@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// 리더보드 예제 컴포넌트. SupabaseRuntime이 씬에 있어야 합니다.
 ///
-/// 리더보드 생성은 운영(Retool) 전용입니다 — Retool의 리더보드 페이지에서 코드 <c>arena</c>로 먼저 만들고,
+/// 리더보드는 게임에서 만들 수 없습니다. 운영 콘솔 리더보드에서 코드 <c>arena</c>로 먼저 만들고,
 /// <c>TrueSoft > TrueBase > 리더보드 클래스</c>로 타입을 생성하세요.
 /// 이 샘플은 그 생성 결과와 같은 형태의 <see cref="ArenaLeaderboard"/>를 씁니다.
 ///
@@ -30,7 +30,7 @@ public sealed class SampleLeaderboard : MonoBehaviour
 {
     private const string Tag = "[Supabase.Leaderboard]";
 
-    [Tooltip("켜면 점수와 함께 ArenaLeaderboard.Row(char_level)를 보냅니다. Retool에 필드를 등록하지 않았다면 끄세요.")]
+    [Tooltip("켜면 점수와 함께 ArenaLeaderboard.Row(char_level)를 보냅니다. 운영 콘솔에서 필드를 켜지 않았다면 끄세요.")]
     [SerializeField] private bool sendPlayerData = true;
 
     private void Update()

@@ -14,7 +14,7 @@ namespace TrueBase.Core.Data
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
     public sealed class LeaderboardAttribute : Attribute
     {
-        /// <param name="code">Retool 리더보드 페이지에서 정한 코드(예: <c>arena</c>).</param>
+        /// <param name="code">운영 콘솔 리더보드에서 정한 코드(예: <c>arena</c>).</param>
         public LeaderboardAttribute(string code) => Code = code;
 
         /// <summary>리더보드 코드.</summary>

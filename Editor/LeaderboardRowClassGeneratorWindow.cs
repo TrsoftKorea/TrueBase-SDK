@@ -16,7 +16,7 @@ namespace TrueBase.Editor
     /// 리더보드별 플레이어 데이터 행 클래스를 생성합니다.
     ///
     /// 리더보드 기록은 물리적으로 <c>leaderboard_scores</c> 한 테이블을 공유하지만,
-    /// 어떤 필드를 쓰는지는 리더보드마다 다릅니다(Retool 리더보드 &gt; 필드 탭에서 등록).
+    /// 어떤 필드를 쓰는지는 리더보드마다 다릅니다(운영 콘솔 리더보드 &gt; 필드 탭에서 등록).
     /// 이 창은 리더보드 코드만 받아 <c>ts_leaderboard_columns_meta</c> RPC로 등록 필드의 이름·타입을
     /// 조회한 뒤, 그 리더보드 전용 타입을 만듭니다. 필드를 손으로 입력할 필요가 없습니다.
     ///
@@ -66,7 +66,7 @@ namespace TrueBase.Editor
         private void OnGUI()
         {
             EditorGUILayout.HelpBox(
-                "리더보드를 선택하고 '필드 목록 가져오기'를 누르면 Retool 필드 탭에서 등록한 필드를 불러옵니다.",
+                "리더보드를 선택하고 '필드 목록 가져오기'를 누르면 운영 콘솔에서 그 리더보드에 켠 필드를 불러옵니다.",
                 MessageType.Info);
 
             GC.DrawConnectionSetup(LoadSettings(), needsSecret: false);
@@ -79,12 +79,7 @@ namespace TrueBase.Editor
                 {
                     var newSel = EditorGUILayout.Popup("리더보드", _selected, _labels);
                     if (newSel != _selected)
-                    {
-                        _selected = newSel;
-                        _className = ToPascalCase(_codes[_selected]) + "Leaderboard";
-                        _cols.Clear();
-                        _preview = "";
-                    }
+                        Select(newSel);
                 }
                 else
                 {
@@ -98,7 +93,7 @@ namespace TrueBase.Editor
             }
 
             if (_listLoaded && _codes.Length == 0 && _listError == null)
-                EditorGUILayout.HelpBox("등록된 리더보드가 없습니다. Retool에서 먼저 만드세요.", MessageType.Warning);
+                EditorGUILayout.HelpBox("리더보드가 없습니다. 운영 콘솔 리더보드에서 먼저 만드세요.", MessageType.Warning);
             if (_listError != null)
                 EditorGUILayout.HelpBox(_listError, MessageType.Error);
 
@@ -112,8 +107,8 @@ namespace TrueBase.Editor
             GC.DrawFetchError(_fieldError, FetchFields);
             if (_fieldEmpty && _fieldError == null)
                 EditorGUILayout.HelpBox(
-                    "등록된 필드가 없어 점수만 기록하는 리더보드입니다. 그대로 생성하면 됩니다.\n" +
-                    "순위와 함께 값을 주고받으려면 Retool 리더보드 > 필드 탭에서 필드를 켜세요.", MessageType.Info);
+                    "사용하는 필드가 없어 점수만 기록하는 리더보드입니다. 그대로 생성하면 됩니다.\n" +
+                    "순위와 함께 값을 주고받으려면 운영 콘솔 리더보드의 필드 탭에서 필드를 켜세요.", MessageType.Info);
 
             // 필드가 0개여도 생성한다 — 리더보드를 가리키는 타입 자체가 필요하기 때문.
             if (_fieldsFetched)
@@ -187,7 +182,7 @@ namespace TrueBase.Editor
 
                         var shown   = commented ? StripComment(c.ClrType) + "  ⚠" : c.ClrType;
                         var tooltip = commented
-                            ? c.ClrType + " — 스칼라로 매핑하지 못한 타입입니다. 문자열로 받아 게임에서 파싱하세요."
+                            ? c.ClrType + "\n글자로 받습니다. 게임에서 필요한 타입으로 바꿔 쓰세요."
                             : c.ClrType;
                         EditorGUILayout.LabelField(new GUIContent(shown, tooltip), style, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true));
                     }
@@ -195,17 +190,38 @@ namespace TrueBase.Editor
             }
         }
 
-        /// <summary>리더보드 목록을 조회해 드롭다운을 채웁니다.</summary>
+        /// <summary>
+        /// 리더보드를 고릅니다. 앞 리더보드에서 가져온 필드와 클래스 이름을 함께 비워,
+        /// 다시 가져오기 전에는 소스를 생성할 수 없게 합니다.
+        /// </summary>
+        private void Select(int index)
+        {
+            _selected = index;
+            _className = index >= 0 ? ToPascalCase(_codes[index]) + "Leaderboard" : "";
+            ClearFields();
+        }
+
+        private void ClearFields()
+        {
+            _cols.Clear();
+            _preview = "";
+            _fieldError = null;
+            _fieldEmpty = false;
+            _fieldsFetched = false;
+        }
+
+        /// <summary>리더보드 목록을 조회해 드롭다운을 채웁니다. 고르던 리더보드가 남아 있으면 그대로 고릅니다.</summary>
         private void ReloadList()
         {
             _listLoaded = false;
             _listError = null;
-            _cols.Clear();
-            _preview = "";
+            ClearFields();
+            var previousCode = _selected >= 0 && _selected < _codes.Length ? _codes[_selected] : null;
+            var previousName = _className;
             var settings = LoadSettings();
             if (settings == null)
             {
-                _listError = "SupabaseSettings.asset 을 찾지 못했습니다. TrueSoft > TrueBase > 설정으로 먼저 생성하세요.";
+                _listError = "설정 에셋이 없습니다. 메뉴 TrueSoft > TrueBase > 설정으로 먼저 만드세요.";
                 _listLoaded = true;
                 return;
             }
@@ -217,9 +233,10 @@ namespace TrueBase.Editor
                 _codes = list.Select(x => x.code).ToArray();
                 _labels = list.Select(x =>
                     (string.IsNullOrWhiteSpace(x.name) ? x.code : x.name) + " (" + x.code + ")").ToArray();
-                _selected = _codes.Length > 0 ? 0 : -1;
-                if (_selected >= 0 && string.IsNullOrWhiteSpace(_className))
-                    _className = ToPascalCase(_codes[0]) + "Leaderboard";
+                var kept = previousCode == null ? -1 : Array.IndexOf(_codes, previousCode);
+                Select(kept >= 0 ? kept : _codes.Length > 0 ? 0 : -1);
+                if (kept >= 0 && !string.IsNullOrWhiteSpace(previousName))
+                    _className = previousName;
             }
             catch (Exception e)
             {
@@ -239,11 +256,7 @@ namespace TrueBase.Editor
         /// <summary>선택 리더보드의 등록 필드를 조회해 목록에 채웁니다(소스는 아직 생성하지 않음).</summary>
         private void FetchFields()
         {
-            _cols.Clear();
-            _preview = "";
-            _fieldError = null;
-            _fieldEmpty = false;
-            _fieldsFetched = false;
+            ClearFields();
 
             var settings = LoadSettings();
             if (settings == null || _selected < 0 || _selected >= _codes.Length)
@@ -252,7 +265,7 @@ namespace TrueBase.Editor
             var code = _codes[_selected];
             try
             {
-                EditorUtility.DisplayProgressBar(DialogTitle, "등록 필드를 가져오는 중…", 0.4f);
+                EditorUtility.DisplayProgressBar(DialogTitle, "필드 목록을 가져오는 중…", 0.4f);
                 _cols = FetchRegisteredColumns(settings, code);
             }
             catch (Exception e)
@@ -310,7 +323,7 @@ namespace TrueBase.Editor
             var restRoot = PostgrestOpenApiUserSaveClass.BuildRestRootUrl(settings.projectUrl);
             var apiKey = PostgrestOpenApiUserSaveClass.NormalizeApiKey(settings.publishableKey);
             if (string.IsNullOrWhiteSpace(apiKey))
-                throw new ArgumentException("SupabaseSettings 의 publishableKey 가 비어 있습니다.");
+                throw new ArgumentException("Publishable Key가 비어 있습니다. '설정 열기'에서 입력하세요.");
 
             var url = restRoot + "rpc/" + fn;
             var body = (args ?? new JObject()).ToString(Newtonsoft.Json.Formatting.None);
@@ -453,7 +466,7 @@ namespace TrueBase.Editor
             }
 
             sb.AppendLine(ind + "/// <summary>");
-            sb.AppendLine(ind + "/// 리더보드 '" + leaderboardCode + "'. 조작은 Supabase 파사드에 있습니다 —");
+            sb.AppendLine(ind + "/// 리더보드 '" + leaderboardCode + "'. 점수 기록과 순위 조회는 Supabase 에 있습니다.");
             sb.AppendLine(ind + "/// Supabase.SubmitScoreAsync&lt;" + className + "&gt;(score) / GetRanksAsync&lt;" + className + "&gt;() 등.");
             sb.AppendLine(ind + "/// </summary>");
             // partial — 게임이 별도 파일에서 멤버를 덧붙일 수 있게 합니다(생성 파일은 건드리지 않음).
@@ -463,11 +476,11 @@ namespace TrueBase.Editor
 
             if (columns.Count == 0)
             {
-                sb.AppendLine(ind + "    // 등록된 플레이어 데이터 필드가 없습니다. 점수만 기록하는 리더보드입니다.");
+                sb.AppendLine(ind + "    // 사용하는 필드가 없습니다. 점수만 기록하는 리더보드입니다.");
             }
             else
             {
-                sb.AppendLine(ind + "    /// <summary>순위와 함께 주고받는 플레이어 데이터. Retool 리더보드 &gt; 필드 탭에서 등록한 것만 있습니다.</summary>");
+                sb.AppendLine(ind + "    /// <summary>순위와 함께 주고받는 값. 운영 콘솔 리더보드의 필드 탭에서 켠 것만 있습니다.</summary>");
                 sb.AppendLine(ind + "    public sealed partial class Row");
                 sb.AppendLine(ind + "    {");
                 foreach (var c in columns)

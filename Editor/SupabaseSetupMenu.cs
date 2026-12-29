@@ -8,7 +8,7 @@ using UnityEngine;
 namespace TrueBase.Editor
 {
     /// <summary>
-    /// <c>TrueSoft &gt; Supabase</c> 메뉴 — SDK 초기 설정 도구.
+    /// <c>TrueSoft &gt; TrueBase</c> 메뉴 — SDK 초기 설정 도구.
     /// <c>SupabaseSettings</c> 에셋과 씬의 <c>SupabaseRuntime</c> 오브젝트를 만듭니다.
     /// </summary>
     public static class SupabaseSetupMenu
@@ -30,22 +30,25 @@ namespace TrueBase.Editor
         /// 현재 씬에 <c>SupabaseRuntime</c> 컴포넌트를 가진 오브젝트를 만들고 Settings 에셋을 연결합니다.
         /// 씬에 이미 있으면 새로 만들지 않고 그 오브젝트를 선택만 합니다.
         /// </summary>
-        [MenuItem("TrueSoft/TrueBase/런타임 추가", priority = 1)]
+        [MenuItem("TrueSoft/TrueBase/씬에 런타임 추가", priority = 1)]
         public static void CreateRuntimeObjectInScene()
         {
-            var existing = Object.FindFirstObjectByType<SupabaseRuntime>();
+            // 꺼진 오브젝트까지 본다 — 빼고 찾으면 이미 있는데 하나 더 만든다.
+            var existing = Object.FindFirstObjectByType<SupabaseRuntime>(FindObjectsInactive.Include);
             if (existing != null)
             {
                 Selection.activeObject = existing.gameObject;
                 EditorGUIUtility.PingObject(existing.gameObject);
-                Debug.Log("[Supabase] 현재 씬에 Runtime 오브젝트가 이미 있습니다.");
+                Debug.Log(existing.isActiveAndEnabled
+                    ? "[Supabase] 씬에 런타임 오브젝트가 이미 있습니다: " + existing.name
+                    : "[Supabase] 씬에 꺼진 런타임 오브젝트가 있습니다. 켜야 동작합니다: " + existing.name, existing);
                 return;
             }
 
             var settings = GetOrCreateSettingsAsset();
 
             var go = new GameObject("SupabaseSDK");
-            Undo.RegisterCreatedObjectUndo(go, "Supabase Runtime 오브젝트 만들기");
+            Undo.RegisterCreatedObjectUndo(go, "씬에 런타임 추가");
 
             var runtime = go.AddComponent<SupabaseRuntime>();
             var so = new SerializedObject(runtime);
@@ -57,30 +60,28 @@ namespace TrueBase.Editor
             EditorGUIUtility.PingObject(go);
             EditorSceneManager.MarkSceneDirty(go.scene);
 
-            Debug.Log("[Supabase] 씬에 Runtime 오브젝트를 만들었습니다: " + go.name);
+            Debug.Log("[Supabase] 씬에 런타임 오브젝트를 만들었습니다: " + go.name);
         }
 
-        /// <summary><c>Assets/Resources/SupabaseSettings.asset</c>을 로드하고, 없으면 새로 만들어 반환합니다.</summary>
+        /// <summary>게임이 읽는 설정 에셋을 반환하고, 없으면 <c>Assets/Resources</c>에 새로 만듭니다.</summary>
         private static SupabaseSettings GetOrCreateSettingsAsset()
         {
+            // 게임이 읽는 방법 그대로 찾는다 — 다른 Resources 폴더에 있는 것을 두고 하나 더 만들지 않게.
+            var loaded = Resources.Load<SupabaseSettings>(Path.GetFileNameWithoutExtension(AssetName));
+            if (loaded != null)
+                return loaded;
+
             if (Directory.Exists(DefaultFolder) == false)
                 Directory.CreateDirectory(DefaultFolder);
 
             var assetPath = Path.Combine(DefaultFolder, AssetName).Replace("\\", "/");
-
-            var existing = AssetDatabase.LoadAssetAtPath<SupabaseSettings>(assetPath);
-            if (existing != null)
-            {
-                Debug.Log("[Supabase] Settings 에셋이 이미 있습니다: " + assetPath);
-                return existing;
-            }
 
             var settings = ScriptableObject.CreateInstance<SupabaseSettings>();
             AssetDatabase.CreateAsset(settings, assetPath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log("[Supabase] Settings 에셋을 만들었습니다: " + assetPath);
+            Debug.Log("[Supabase] 설정 에셋을 만들었습니다: " + assetPath);
             return settings;
         }
     }

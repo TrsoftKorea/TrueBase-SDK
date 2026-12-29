@@ -16,11 +16,11 @@ namespace TrueBase.Editor
         /// <summary>생성기 토큰(EditorPrefs 저장). 운영 콘솔에서 발급하며 여러 생성기가 함께 씁니다.</summary>
         public const string PrefsKeyGeneratorToken = "TrueBase.ClassGenerator.GeneratorToken";
 
-        /// <summary>EditorPrefs에 저장된 생성기 토큰을 읽습니다. 없으면 빈 문자열.</summary>
-        public const string TokenHint = "운영 콘솔 설정 › 서비스 연결 › Supabase 의 연결 정보에서 발급한 토큰을 그대로 붙여 넣기";
+        public const string TokenHint = "운영 콘솔 설정 › 서비스 연결 › Supabase에서 발급한 토큰을 그대로 붙여 넣기";
 
         public const string ClassNameHint = "영문으로 시작하는 C# 클래스 이름. 영문과 숫자, 밑줄만";
 
+        /// <summary>EditorPrefs에 저장된 생성기 토큰을 읽습니다. 없으면 빈 문자열.</summary>
         public static string GetGeneratorToken() => ProjectPrefs.GetString(PrefsKeyGeneratorToken, "");
 
         /// <summary>생성기 토큰을 저장합니다. 예전에 저장해 둔 프로젝트 Secret key 가 남아 있으면 함께 지웁니다.</summary>
@@ -198,7 +198,8 @@ namespace TrueBase.Editor
         // 어느 언어의 헤더든 첫 셀이 여기 포함되면 헤더 행으로 보고 건너뜁니다.
         private static readonly HashSet<string> s_userSaveHeaderTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "컬럼", "필드명", "타입", "저장주기", "기본값", "포함",       // 현재(한글)
+            "필드", "코드 이름", "타입", "저장 주기", "기본값", "포함",   // 현재(한글)
+            "컬럼", "필드명", "저장주기",                                // 0.14.3 까지
             "column", "field", "type", "priority", "default", "include", // 이전(영문)
         };
         private static readonly HashSet<string> s_rcHeaderTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -278,10 +279,10 @@ namespace TrueBase.Editor
             if (unresolved.Count > 0)
             {
                 var shown = unresolved.Take(10).ToArray();
-                sb.Append($"\n\n에디터에서 찾지 못한 타입({unresolved.Count}): ")
+                sb.Append($"\n\n유니티가 찾지 못한 타입({unresolved.Count}): ")
                   .Append(string.Join(", ", shown))
                   .Append(unresolved.Count > shown.Length ? " …" : "")
-                  .Append("\n철자가 맞다면 그대로 생성해도 됩니다. 오타라면 컴파일 시 에러가 납니다.");
+                  .Append("\n철자가 맞으면 그대로 생성해도 됩니다. 틀리면 컴파일 오류가 납니다.");
             }
             EditorUtility.DisplayDialog(dialogTitle, sb.ToString(), "확인");
         }
@@ -303,18 +304,18 @@ namespace TrueBase.Editor
             if (s.Contains("http 401") || s.Contains("http 403") || s.Contains("생성기 토큰"))
                 hint = "생성기 토큰이 이 프로젝트에서 발급한 것인지, 발급한 사람이 아직 운영자인지 확인하세요. 토큰은 운영 콘솔 설정 › 서비스 연결 › Supabase에서 새로 발급할 수 있습니다.";
             else if (s.Contains("알 수 없는 action"))
-                hint = "프로젝트의 운영 콘솔 서버가 옛 판입니다. 운영 콘솔 서버 함수를 새로 배포해야 합니다.";
+                hint = "이 프로젝트의 운영 콘솔 서버가 옛 버전입니다. 트루베이스 관리자에게 업데이트를 요청하세요.";
             else if (s.Contains("http 404"))
-                hint = "요청한 테이블·RPC가 프로젝트에 있는지, 프로젝트 URL이 맞는지 확인하세요.";
+                hint = "서버에서 찾지 못했습니다. Project URL이 맞는지 확인하세요.";
             else if (s.Contains("http 5"))
                 hint = "서버가 오류를 반환했습니다. 잠시 후 다시 시도하세요.";
             else if (s.Contains("timeout") || s.Contains("timed out") || s.Contains("시간 초과"))
-                hint = "요청이 시간 초과됐습니다. 네트워크와 프로젝트 URL을 확인하세요.";
+                hint = "요청이 시간 초과됐습니다. 네트워크와 Project URL을 확인하세요.";
             else if (s.Contains("resolve") || s.Contains("unknown host") || s.Contains("cannot connect")
                      || s.Contains("connection") || s.Contains("curl error") || s.Contains("네트워크"))
-                hint = "서버에 연결하지 못했습니다. 프로젝트 URL과 네트워크 연결을 확인하세요.";
+                hint = "서버에 연결하지 못했습니다. Project URL과 네트워크 연결을 확인하세요.";
             else if (s.Contains("url이 비어") || s.Contains("프로젝트 url"))
-                hint = "프로젝트 URL이 비어 있습니다. '설정 열기'에서 입력하세요.";
+                hint = "Project URL이 비어 있습니다. '설정 열기'에서 입력하세요.";
 
             return hint == null ? raw : hint + "\n\n원문: " + raw;
         }
@@ -329,7 +330,7 @@ namespace TrueBase.Editor
         {
             if (settings == null)
             {
-                EditorGUILayout.HelpBox("SupabaseSettings 에셋이 없습니다. 먼저 만들어야 필드 목록을 가져올 수 있습니다.", MessageType.Warning);
+                EditorGUILayout.HelpBox("설정 에셋이 없습니다. 먼저 만들어야 필드 목록을 가져올 수 있습니다.", MessageType.Warning);
                 if (GUILayout.Button("설정 에셋 만들기", GUILayout.Height(24)))
                     SupabaseSetupMenu.CreateSettingsAsset();
                 return false;
@@ -346,7 +347,7 @@ namespace TrueBase.Editor
                     _tokenDraft = EditorGUILayout.PasswordField("생성기 토큰", _tokenDraft);
                     if (EditorGUI.EndChangeCheck())
                         SetGeneratorToken(_tokenDraft);
-                    if (GUILayout.Button(new GUIContent("설정 열기", "SupabaseSettings 에셋을 선택합니다 — URL·타임아웃 등을 고칠 때"), GUILayout.Width(70)))
+                    if (GUILayout.Button(new GUIContent("설정 열기", "서버 주소나 키를 고칠 수 있게 설정 에셋을 선택합니다."), GUILayout.Width(70)))
                         PingSettings(settings);
                 }
                 EditorHint.Draw(TokenHint);
@@ -358,14 +359,14 @@ namespace TrueBase.Editor
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     EditorGUILayout.LabelField("설정 에셋", AssetDatabase.GetAssetPath(settings), EditorStyles.miniLabel);
-                    if (GUILayout.Button(new GUIContent("설정 열기", "SupabaseSettings 에셋을 선택합니다 — URL·publishable 키 등을 고칠 때"), GUILayout.Width(70)))
+                    if (GUILayout.Button(new GUIContent("설정 열기", "서버 주소나 키를 고칠 수 있게 설정 에셋을 선택합니다."), GUILayout.Width(70)))
                         PingSettings(settings);
                 }
             }
 
             if (string.IsNullOrWhiteSpace(settings.projectUrl))
             {
-                EditorGUILayout.HelpBox("프로젝트 URL이 비어 있습니다. '설정 열기'에서 입력하세요.", MessageType.Warning);
+                EditorGUILayout.HelpBox("Project URL이 비어 있습니다. '설정 열기'에서 입력하세요.", MessageType.Warning);
                 ready = false;
             }
 

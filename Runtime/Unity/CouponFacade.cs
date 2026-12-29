@@ -8,7 +8,7 @@ namespace TrueBase.Unity
 {
     /// <summary>
     /// 로그인 세션을 사용하는 쿠폰 API.
-    /// 쿠폰 정의·발급은 운영(Retool) 전용이라 여기에 없습니다.
+    /// 쿠폰 정의·발급은 운영 콘솔 전용이라 여기에 없습니다.
     /// </summary>
     internal sealed class CouponFacade
     {

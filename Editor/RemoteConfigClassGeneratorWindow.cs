@@ -40,7 +40,7 @@ namespace TrueBase.Editor
 
         private void OnEnable()
         {
-            _rcClassName    = ProjectPrefs.GetString(PrefsKeyRcClassName, "");
+            _rcClassName    = "";
             _rcKeyList.Clear();
             _rcKeysFetched  = false;
             _rcFetchError   = "";
@@ -52,7 +52,7 @@ namespace TrueBase.Editor
         private void OnGUI()
         {
             EditorGUILayout.HelpBox(
-                "remote_config 테이블에서 키·JSON을 읽어 Config 클래스를 생성합니다.",
+                "운영 콘솔의 원격 설정에서 키를 골라, 그 값을 담을 클래스를 생성합니다.",
                 MessageType.Info);
 
             var settings = LoadSettings();
@@ -80,7 +80,7 @@ namespace TrueBase.Editor
                         _rcFields.Clear();
                         _rcFieldsParsed = false;
                         _rcPreviewText  = "";
-                        _rcClassName    = "";
+                        _rcClassName    = ClassNameFor(_rcKeyList[_rcKeyIndex].Key);
                     }
 
                     EditorGUILayout.Space(2);
@@ -89,7 +89,7 @@ namespace TrueBase.Editor
                 }
                 else
                 {
-                    EditorGUILayout.HelpBox("remote_config 테이블에 행이 없습니다.", MessageType.Warning);
+                    EditorGUILayout.HelpBox("원격 설정 키가 없습니다. 운영 콘솔 원격 설정에서 먼저 만드세요.", MessageType.Warning);
                 }
             }
 
@@ -101,9 +101,9 @@ namespace TrueBase.Editor
                 EditorGUILayout.Space(8);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(new GUIContent("CSV로 저장하기", "현재 필드 설정을 CSV로 씁니다 → 엑셀에서 일괄 편집"), GUILayout.Height(24)))
+                    if (GUILayout.Button(new GUIContent("CSV로 저장하기", "지금 설정을 CSV 파일로 저장합니다. 엑셀에서 한꺼번에 고칠 수 있습니다."), GUILayout.Height(24)))
                         EditorApplication.delayCall += ExportRcFieldsCsv;
-                    if (GUILayout.Button(new GUIContent("CSV 불러오기", "편집한 CSV를 필드 경로 기준으로 설정에 반영"), GUILayout.Height(24)))
+                    if (GUILayout.Button(new GUIContent("CSV 불러오기", "고친 CSV 파일의 설정을 표에 반영합니다."), GUILayout.Height(24)))
                         EditorApplication.delayCall += ImportRcFieldsCsv;
                 }
                 EditorGUILayout.Space(2);
@@ -111,18 +111,18 @@ namespace TrueBase.Editor
                 {
                     var rcCsvPath = ProjectPrefs.GetString(PrefsKeyRcCsvPath, "");
                     EditorGUILayout.LabelField("CSV 위치",
-                        string.IsNullOrEmpty(rcCsvPath) ? "미지정 (저장 시 폴더 선택)" : rcCsvPath, EditorStyles.miniLabel);
-                    if (GUILayout.Button(new GUIContent("위치 변경", "CSV 파일 위치를 지정/변경합니다."), GUILayout.Height(18), GUILayout.Width(70)))
+                        string.IsNullOrEmpty(rcCsvPath) ? "처음 저장할 때 선택" : rcCsvPath, EditorStyles.miniLabel);
+                    if (GUILayout.Button(new GUIContent("위치 변경", "CSV 파일 위치를 바꿉니다."), GUILayout.Height(18), GUILayout.Width(70)))
                         EditorApplication.delayCall += PickRcCsvPath;
-                    if (GUILayout.Button(new GUIContent("열기", "저장된 CSV를 기본 편집기로 엽니다."), GUILayout.Height(18), GUILayout.Width(48)))
+                    if (GUILayout.Button(new GUIContent("열기", "CSV 파일을 엽니다."), GUILayout.Height(18), GUILayout.Width(48)))
                         EditorApplication.delayCall += OpenRcCsv;
                 }
 
                 var rcUnresolved = CollectUnresolvedRcFieldPaths();
                 if (rcUnresolved.Count > 0)
                     EditorGUILayout.HelpBox(
-                        "에디터에서 찾지 못한 타입: " + string.Join(", ", rcUnresolved)
-                        + "\n철자가 맞다면 그대로 생성해도 됩니다. 오타라면 컴파일 시 에러가 납니다.",
+                        "유니티가 찾지 못한 타입: " + string.Join(", ", rcUnresolved)
+                        + "\n철자가 맞으면 그대로 생성해도 됩니다. 틀리면 컴파일 오류가 납니다.",
                         MessageType.Warning);
 
                 EditorGUILayout.Space(4);
@@ -130,7 +130,7 @@ namespace TrueBase.Editor
                 _rcClassName = EditorGUILayout.TextField("클래스명", _rcClassName);
                 EditorHint.Draw(GeneratorEditorCommon.ClassNameHint);
                 if (EditorGUI.EndChangeCheck())
-                    ProjectPrefs.SetString(PrefsKeyRcClassName, _rcClassName);
+                    ProjectPrefs.SetString(ClassNamePrefsKey(_rcKeyList[_rcKeyIndex].Key), _rcClassName);
 
                 EditorGUILayout.Space(4);
                 using (new EditorGUILayout.HorizontalScope())
@@ -161,6 +161,23 @@ namespace TrueBase.Editor
                         GUILayout.Width(w), GUILayout.Height(Mathf.Max(h, 48f)));
                 }
             }
+        }
+
+        private static string ClassNamePrefsKey(string key) => PrefsKeyRcClassName + "." + key;
+
+        /// <summary>키마다 따로 정하는 클래스 이름. 이 창에서 고친 이름, 이미 만든 클래스의 이름, 키로 지은 이름 순으로 씁니다.</summary>
+        private static string ClassNameFor(string key)
+        {
+            var saved = ProjectPrefs.GetString(ClassNamePrefsKey(key), "");
+            if (!string.IsNullOrWhiteSpace(saved))
+                return saved;
+
+            foreach (var type in TypeCache.GetTypesWithAttribute<RemoteConfigKeyAttribute>())
+                if (Attribute.GetCustomAttribute(type, typeof(RemoteConfigKeyAttribute)) is RemoteConfigKeyAttribute a && a.Key == key
+                    && RemoteConfigClassGenerator.FindGeneratedClassPath(type.Name) != null)
+                    return type.Name;
+
+            return GeneratorTypeCatalog.ToPascalCase(key) + "Config";
         }
 
         private static SupabaseSettings LoadSettings() => Resources.Load<SupabaseSettings>("SupabaseSettings");
@@ -215,8 +232,8 @@ namespace TrueBase.Editor
                             using (new EditorGUI.DisabledScope(true))
                                 EditorGUILayout.Toggle(f.Include, GUILayout.Width(20));
 
-                            var typeTooltip = error ? resolvedType + " — 에디터가 찾지 못한 타입. 철자가 맞다면 생성 가능."
-                                            : warn  ? resolvedType + " — 타입 추정이 불확실합니다. CSV에서 확인하세요."
+                            var typeTooltip = error ? resolvedType + "\n유니티가 찾지 못한 타입입니다. 철자가 맞으면 그대로 생성해도 됩니다."
+                                            : warn  ? resolvedType + "\n짐작한 타입입니다. 다르면 CSV에서 고치세요."
                                             : resolvedType;
                             EditorGUILayout.LabelField(new GUIContent(resolvedType, typeTooltip), style, GUILayout.ExpandWidth(true));
                         }
@@ -227,6 +244,7 @@ namespace TrueBase.Editor
 
         private static void FetchRcKeys(SupabaseSettings settings)
         {
+            var previousKey = _rcKeyIndex >= 0 && _rcKeyIndex < _rcKeyList.Count ? _rcKeyList[_rcKeyIndex].Key : null;
             _rcKeyList.Clear();
             _rcKeysFetched  = false;
             _rcFetchError   = "";
@@ -236,9 +254,10 @@ namespace TrueBase.Editor
 
             try
             {
-                EditorUtility.DisplayProgressBar(RcDialogTitle, "remote_config 키 목록을 가져오는 중…", 0.4f);
+                EditorUtility.DisplayProgressBar(RcDialogTitle, "키 목록을 가져오는 중…", 0.4f);
                 _rcKeyList     = RemoteConfigClassGenerator.FetchConfigRows(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds);
-                _rcKeyIndex    = 0;
+                _rcKeyIndex    = Math.Max(0, _rcKeyList.FindIndex(k => k.Key == previousKey));
+                _rcClassName   = _rcKeyList.Count > 0 ? ClassNameFor(_rcKeyList[_rcKeyIndex].Key) : "";
                 _rcKeysFetched = true;
             }
             catch (Exception e)
@@ -262,15 +281,12 @@ namespace TrueBase.Editor
             var row = _rcKeyList[_rcKeyIndex];
 
             if (string.IsNullOrWhiteSpace(_rcClassName))
-            {
-                _rcClassName = GeneratorTypeCatalog.ToPascalCase(row.Key) + "Config";
-                ProjectPrefs.SetString(PrefsKeyRcClassName, _rcClassName);
-            }
+                _rcClassName = ClassNameFor(row.Key);
 
             _rcFields = RemoteConfigClassGenerator.ParseJsonToFields(row.ValueJson, row.FieldMeta);
             if (_rcFields.Count == 0)
             {
-                EditorUtility.DisplayDialog(RcDialogTitle, "파싱할 필드가 없습니다. value_json을 확인하세요.", "확인");
+                EditorUtility.DisplayDialog(RcDialogTitle, "이 키에 필드가 없습니다. 운영 콘솔 원격 설정에서 값을 확인하세요.", "확인");
                 return;
             }
 
@@ -329,7 +345,9 @@ namespace TrueBase.Editor
 
         private static void SaveRcToProject()
         {
-            var path = EditorUtility.SaveFilePanelInProject("원격 설정 클래스 저장", _rcClassName + ".cs", "cs", "");
+            var existing = RemoteConfigClassGenerator.FindGeneratedClassPath(_rcClassName);
+            var folder = existing == null ? "Assets" : Path.GetDirectoryName(existing);
+            var path = EditorUtility.SaveFilePanelInProject("원격 설정 클래스 저장", _rcClassName + ".cs", "cs", "", folder);
             if (string.IsNullOrEmpty(path)) return;
             try
             {
@@ -348,14 +366,14 @@ namespace TrueBase.Editor
         {
             if (_rcFields.Count == 0)
             {
-                EditorUtility.DisplayDialog(RcDialogTitle, "먼저 '필드 목록 가져오기'으로 필드를 불러오세요.", "확인");
+                EditorUtility.DisplayDialog(RcDialogTitle, "먼저 '필드 목록 가져오기'를 누르세요.", "확인");
                 return;
             }
 
             var path = ProjectPrefs.GetString(PrefsKeyRcCsvPath, "");
             if (string.IsNullOrEmpty(path))
             {
-                path = EditorUtility.SaveFilePanel("RC 필드 설정 CSV 내보내기", "", "remote_config_fields.csv", "csv");
+                path = EditorUtility.SaveFilePanel("원격 설정 CSV 저장", "", "remote_config_fields.csv", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
 
@@ -373,30 +391,30 @@ namespace TrueBase.Editor
                 // 한글 헤더가 엑셀에서 깨지지 않도록 BOM 포함 UTF-8로 저장
                 File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
                 ProjectPrefs.SetString(PrefsKeyRcCsvPath, path);
-                Debug.Log($"[Supabase] RC CSV 내보내기 완료: {_rcFields.Count}개 필드 → {path}");
+                Debug.Log($"[Supabase] 원격 설정 CSV 저장: 필드 {_rcFields.Count}개, {path}");
             }
-            catch (Exception e) { EditorUtility.DisplayDialog(RcDialogTitle, "내보내기 실패:\n" + e.Message, "확인"); }
+            catch (Exception e) { EditorUtility.DisplayDialog(RcDialogTitle, "CSV를 저장하지 못했습니다.\n" + e.Message, "확인"); }
         }
 
         private static void ImportRcFieldsCsv()
         {
             if (_rcFields.Count == 0)
             {
-                EditorUtility.DisplayDialog(RcDialogTitle, "먼저 '필드 목록 가져오기'으로 필드를 불러오세요. CSV는 필드 경로로 매칭합니다.", "확인");
+                EditorUtility.DisplayDialog(RcDialogTitle, "먼저 '필드 목록 가져오기'를 누르세요.", "확인");
                 return;
             }
 
             var path = ProjectPrefs.GetString(PrefsKeyRcCsvPath, "");
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                path = EditorUtility.OpenFilePanel("RC 필드 설정 CSV 불러오기", "", "csv");
+                path = EditorUtility.OpenFilePanel("원격 설정 CSV 불러오기", "", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
             ProjectPrefs.SetString(PrefsKeyRcCsvPath, path);
 
             string[] lines;
             try { lines = File.ReadAllLines(path); }
-            catch (Exception e) { EditorUtility.DisplayDialog(RcDialogTitle, "읽기 실패:\n" + e.Message, "확인"); return; }
+            catch (Exception e) { EditorUtility.DisplayDialog(RcDialogTitle, "CSV를 읽지 못했습니다.\n" + e.Message, "확인"); return; }
 
             var byPath = new Dictionary<string, RcEditableField>(StringComparer.Ordinal);
             foreach (var f in _rcFields) byPath[f.FullPath] = f;
@@ -430,7 +448,7 @@ namespace TrueBase.Editor
             ValidateRcFieldTypes();
             _rcPreviewText = "";
 
-            Debug.Log($"[Supabase] RC CSV 불러오기 완료: {applied}개 필드 적용 ← {path}");
+            Debug.Log($"[Supabase] 원격 설정 CSV 불러오기: 필드 {applied}개, {path}");
             GC.ReportImportIssues(RcDialogTitle, applied, unknown, CollectUnresolvedRcFieldPaths());
         }
 
@@ -439,10 +457,10 @@ namespace TrueBase.Editor
             var remembered = ProjectPrefs.GetString(PrefsKeyRcCsvPath, "");
             var dir  = string.IsNullOrEmpty(remembered) ? "" : (Path.GetDirectoryName(remembered) ?? "");
             var name = string.IsNullOrEmpty(remembered) ? "remote_config_fields.csv" : Path.GetFileName(remembered);
-            var path = EditorUtility.SaveFilePanel("RC CSV 파일 위치 지정", dir, name, "csv");
+            var path = EditorUtility.SaveFilePanel("CSV 파일 위치 변경", dir, name, "csv");
             if (string.IsNullOrEmpty(path)) return;
             ProjectPrefs.SetString(PrefsKeyRcCsvPath, path);
-            Debug.Log($"[Supabase] RC CSV 위치 설정: {path}");
+            Debug.Log($"[Supabase] 원격 설정 CSV 위치: {path}");
         }
 
         private static void OpenRcCsv()

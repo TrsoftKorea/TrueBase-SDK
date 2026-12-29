@@ -9,8 +9,8 @@ using UnityEngine;
 /// <summary>
 /// 우편함 분류(category) 예제 컴포넌트. SupabaseRuntime이 씬에 있어야 합니다.
 ///
-/// 우편 발송은 service_role 전용이라 클라이언트에서 불가능합니다 — 키 1로 내 account_id/user_id를
-/// 확인한 뒤, Retool 어드민(또는 Supabase SQL Editor)에서 그 계정으로 테스트 메일을 발송하고
+/// 다른 플레이어에게 보내는 우편은 운영 콘솔에서만 보낼 수 있습니다. 키 1로 내 account_id/user_id를
+/// 확인한 뒤, 운영 콘솔 우편에서 그 계정으로 테스트 우편을 발송하고
 /// 키 2~8로 조회·수령·삭제를 확인하세요. Inspector의 Demo Category·Demo Item Key를 발송한
 /// 값과 맞춰야 분류 필터·수령 데모가 의미 있게 동작합니다.
 ///
@@ -69,7 +69,7 @@ public sealed class SampleMailbox : MonoBehaviour
             if (!ok) { Debug.LogWarning($"{Tag} 로그인 실패: {ok.ErrorCode}"); return; }
         }
 
-        Debug.Log($"{Tag} 로그인됨. 이 account_id로 테스트 메일을 발송하세요(Retool/SQL Editor).\n" +
+        Debug.Log($"{Tag} 로그인됨. 운영 콘솔에서 이 계정으로 테스트 우편을 발송하세요.\n" +
                   $"  UserId = {Supabase.UserId}\n" +
                   $"  발송 시 category='{demoCategory}', items[].key='{demoItemKey}'로 맞추면 데모가 동작합니다.");
     }

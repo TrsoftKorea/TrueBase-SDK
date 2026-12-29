@@ -56,7 +56,7 @@ namespace TrueBase.Editor
         private void OnGUI()
         {
             EditorGUILayout.HelpBox(
-                "DB에서 user_data 필드 목록을 읽어 PlayerSave 클래스를 생성합니다.",
+                "운영 콘솔의 데이터 필드를 읽어 PlayerSave 클래스를 생성합니다.",
                 MessageType.Info);
 
             var settings = LoadSettings();
@@ -87,9 +87,9 @@ namespace TrueBase.Editor
                 EditorGUILayout.Space(8);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(new GUIContent("CSV로 저장하기", "현재 컬럼 설정을 CSV로 씁니다 → 엑셀에서 일괄 편집"), GUILayout.Height(24)))
+                    if (GUILayout.Button(new GUIContent("CSV로 저장하기", "지금 설정을 CSV 파일로 저장합니다. 엑셀에서 한꺼번에 고칠 수 있습니다."), GUILayout.Height(24)))
                         EditorApplication.delayCall += ExportColumnsCsv;
-                    if (GUILayout.Button(new GUIContent("CSV 불러오기", "편집한 CSV를 컬럼명 기준으로 설정에 반영"), GUILayout.Height(24)))
+                    if (GUILayout.Button(new GUIContent("CSV 불러오기", "고친 CSV 파일의 설정을 표에 반영합니다."), GUILayout.Height(24)))
                         EditorApplication.delayCall += ImportColumnsCsv;
                 }
                 EditorGUILayout.Space(2);
@@ -97,10 +97,10 @@ namespace TrueBase.Editor
                 {
                     var csvPath = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
                     EditorGUILayout.LabelField("CSV 위치",
-                        string.IsNullOrEmpty(csvPath) ? "미지정 (저장 시 폴더 선택)" : csvPath, EditorStyles.miniLabel);
-                    if (GUILayout.Button(new GUIContent("위치 변경", "CSV 파일 위치를 지정/변경합니다."), GUILayout.Height(18), GUILayout.Width(70)))
+                        string.IsNullOrEmpty(csvPath) ? "처음 저장할 때 선택" : csvPath, EditorStyles.miniLabel);
+                    if (GUILayout.Button(new GUIContent("위치 변경", "CSV 파일 위치를 바꿉니다."), GUILayout.Height(18), GUILayout.Width(70)))
                         EditorApplication.delayCall += PickCsvPath;
-                    if (GUILayout.Button(new GUIContent("열기", "저장된 CSV를 기본 편집기로 엽니다."), GUILayout.Height(18), GUILayout.Width(48)))
+                    if (GUILayout.Button(new GUIContent("열기", "CSV 파일을 엽니다."), GUILayout.Height(18), GUILayout.Width(48)))
                         EditorApplication.delayCall += OpenColumnsCsv;
                 }
 
@@ -109,22 +109,22 @@ namespace TrueBase.Editor
                     EditorGUILayout.HelpBox(
                         "타입 미지정 필드: " + string.Join(", ", unspecifiedNames)
                         + "\n운영 콘솔 데이터 필드에서 리스트·딕셔너리 타입을 정하거나 CSV에서 지정해야 소스를 생성할 수 있습니다."
-                        + "\n콘솔에서 열거형·클래스로 정한 자리는 CSV 타입 열에 이름을 적으세요(예: Dictionary<CropName, int>).",
+                        + "\n콘솔에서 열거형·클래스로 정한 자리는 CSV의 타입 열에 이름을 적으세요. 예: Dictionary<CropName, int>",
                         MessageType.Warning);
 
                 var defaultMissing = CollectDefaultMissingColumnNames();
                 if (defaultMissing.Count > 0)
                     EditorGUILayout.HelpBox(
                         "기본값 미지정 필드: " + string.Join(", ", defaultMissing)
-                        + "\n모든 컬럼은 CSV의 default 열에 기본값을 지정해야 소스를 생성할 수 있습니다.",
+                        + "\n모든 필드는 기본값이 있어야 소스를 생성할 수 있습니다. CSV의 기본값 열에 적으세요.",
                         MessageType.Warning);
 
                 var unresolvedNames = CollectUnresolvedColumnNames();
                 if (unresolvedNames.Count > 0)
                     EditorGUILayout.HelpBox(
-                        "에디터에서 찾지 못한 타입: " + string.Join(", ", unresolvedNames)
-                        + "\n철자가 맞다면 그대로 생성해도 됩니다. 오타라면 컴파일 시 에러가 납니다."
-                        + " 다른 네임스페이스의 타입은 정규화 이름으로 쓰세요.",
+                        "유니티가 찾지 못한 타입: " + string.Join(", ", unresolvedNames)
+                        + "\n철자가 맞으면 그대로 생성해도 됩니다. 틀리면 컴파일 오류가 납니다."
+                        + " 같은 이름이 여러 네임스페이스에 있으면 MyGame.CropName처럼 전부 적으세요.",
                         MessageType.Warning);
 
                 EditorGUILayout.Space(4);
@@ -151,7 +151,7 @@ namespace TrueBase.Editor
                 {
                     var autoPath = ResolveAutoSavePath();
                     EditorGUILayout.LabelField("저장 위치",
-                        string.IsNullOrEmpty(autoPath) ? "최초 저장 시 폴더 선택" : autoPath, EditorStyles.miniLabel);
+                        string.IsNullOrEmpty(autoPath) ? "처음 저장할 때 선택" : autoPath, EditorStyles.miniLabel);
                 }
             }
 
@@ -179,7 +179,7 @@ namespace TrueBase.Editor
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                _columnFilter = EditorGUILayout.TextField(new GUIContent("검색", "컬럼명·필드명으로 표시를 거릅니다. 생성 대상엔 영향 없습니다."), _columnFilter);
+                _columnFilter = EditorGUILayout.TextField(new GUIContent("검색", "필드나 코드 이름으로 찾습니다. 생성되는 클래스는 그대로입니다."), _columnFilter);
                 using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(_columnFilter)))
                     if (GUILayout.Button("×", GUILayout.Width(22))) { _columnFilter = ""; GUI.FocusControl(null); }
             }
@@ -191,7 +191,7 @@ namespace TrueBase.Editor
                 visible = _editableColumns.Where(c =>
                     (c.Name != null && c.Name.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) ||
                     (c.FieldName != null && c.FieldName.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
-                EditorGUILayout.LabelField($"필터 표시: {visible.Count} / {_editableColumns.Count}", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField($"검색 결과 {visible.Count}개, 전체 {_editableColumns.Count}개", EditorStyles.miniLabel);
             }
 
             float avail    = Mathf.Max(360f, EditorGUIUtility.currentViewWidth - 42f);
@@ -204,10 +204,10 @@ namespace TrueBase.Editor
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField("컬럼",     EditorStyles.miniLabel, GUILayout.Width(wName));
-                EditorGUILayout.LabelField("필드명",   EditorStyles.miniLabel, GUILayout.Width(wField));
+                EditorGUILayout.LabelField(new GUIContent("필드", "운영 콘솔 데이터 필드의 필드명"), EditorStyles.miniLabel, GUILayout.Width(wName));
+                EditorGUILayout.LabelField(new GUIContent("코드 이름", "게임 코드에서 쓰는 이름"), EditorStyles.miniLabel, GUILayout.Width(wField));
                 EditorGUILayout.LabelField("저장 주기", EditorStyles.miniLabel, GUILayout.Width(wCycle));
-                EditorGUILayout.LabelField(new GUIContent("기본값", "새 유저 시작값. 스칼라는 = 초기화, Auto 컬렉션은 [AutoDefault]로 생성됩니다."),
+                EditorGUILayout.LabelField(new GUIContent("기본값", "새 플레이어의 시작값"),
                     EditorStyles.miniLabel, GUILayout.Width(wDefault));
                 EditorGUILayout.LabelField("포함",     EditorStyles.miniLabel, GUILayout.Width(wInclude));
                 EditorGUILayout.LabelField("타입",     EditorStyles.miniLabel, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true));
@@ -238,7 +238,7 @@ namespace TrueBase.Editor
                         var needsDefault = string.IsNullOrWhiteSpace(col.DefaultValue);
                         if (needsDefault)
                             EditorGUILayout.LabelField(
-                                new GUIContent("⚠ 필요", "모든 필드는 기본값이 필요합니다. CSV의 default 열에 지정하세요."),
+                                new GUIContent("⚠ 필요", "모든 필드는 기본값이 필요합니다. CSV의 기본값 열에 적으세요."),
                                 GC.AmbiguousStyle, GUILayout.Width(wDefault));
                         else
                             EditorGUILayout.LabelField(new GUIContent(col.DefaultValue ?? "", col.DefaultValue), GUILayout.Width(wDefault));
@@ -246,9 +246,9 @@ namespace TrueBase.Editor
                         using (new EditorGUI.DisabledScope(true))
                             EditorGUILayout.Toggle(col.Include, GUILayout.Width(wInclude));
 
-                        var typeTooltip = error ? resolvedType + " — 에디터가 찾지 못한 타입. 철자가 맞다면 생성 가능."
-                                        : warn  ? resolvedType + " — 타입 미지정. 운영 콘솔 데이터 필드에서 정하거나 CSV에서 지정하세요."
-                                        : col.TypeFromConsole ? resolvedType + " — 운영 콘솔 데이터 필드에서 정한 타입"
+                        var typeTooltip = error ? resolvedType + "\n유니티가 찾지 못한 타입입니다. 철자가 맞으면 그대로 생성해도 됩니다."
+                                        : warn  ? resolvedType + "\n타입이 정해지지 않았습니다. 운영 콘솔 데이터 필드에서 정하거나 CSV에 적으세요."
+                                        : col.TypeFromConsole ? resolvedType + "\n운영 콘솔 데이터 필드에서 정한 타입입니다."
                                         : resolvedType;
                         EditorGUILayout.LabelField(new GUIContent(resolvedType, typeTooltip), style, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true));
                     }
@@ -266,7 +266,7 @@ namespace TrueBase.Editor
 
             try
             {
-                EditorUtility.DisplayProgressBar(DialogTitle, "user_data 필드 목록을 가져오는 중…", 0.4f);
+                EditorUtility.DisplayProgressBar(DialogTitle, "필드 목록을 가져오는 중…", 0.4f);
 
                 var json = PostgrestOpenApiUserSaveClass.FetchOpenApiJson(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds, out var publicFields, out var serverFields);
                 _serverFields = serverFields ?? new List<OpenApiColumn>();
@@ -288,7 +288,7 @@ namespace TrueBase.Editor
 
                 if (parsed.Columns == null || parsed.Columns.Count == 0)
                 {
-                    _fetchError = "가져온 필드가 없습니다. 제외 목록을 확인하세요.";
+                    _fetchError = "데이터 필드가 없습니다. 운영 콘솔 데이터 필드에서 먼저 추가하고 게시하세요.";
                     return;
                 }
 
@@ -435,19 +435,19 @@ namespace TrueBase.Editor
         {
             if (_editableColumns.Count == 0)
             {
-                EditorUtility.DisplayDialog(DialogTitle, "먼저 '필드 목록 가져오기'로 컬럼을 불러오세요.", "확인");
+                EditorUtility.DisplayDialog(DialogTitle, "먼저 '필드 목록 가져오기'를 누르세요.", "확인");
                 return;
             }
 
             var path = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
             if (string.IsNullOrEmpty(path))
             {
-                path = EditorUtility.SaveFilePanel("컬럼 설정 CSV 내보내기", "", "user_data_columns.csv", "csv");
+                path = EditorUtility.SaveFilePanel("유저 데이터 CSV 저장", "", "user_data_columns.csv", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
 
             var sb = new System.Text.StringBuilder();
-            sb.Append("컬럼,필드명,타입,저장주기,기본값,포함\n");
+            sb.Append("필드,코드 이름,타입,저장 주기,기본값,포함\n");
             foreach (var c in _editableColumns)
             {
                 sb.Append(GC.CsvEscape(c.Name)).Append(',')
@@ -463,30 +463,30 @@ namespace TrueBase.Editor
                 // 한글 헤더가 엑셀에서 깨지지 않도록 BOM 포함 UTF-8로 저장
                 File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
                 ProjectPrefs.SetString(PrefsKeyCsvPath, path);
-                Debug.Log($"[Supabase] CSV 내보내기 완료: {_editableColumns.Count}개 컬럼 → {path}");
+                Debug.Log($"[Supabase] 유저 데이터 CSV 저장: 필드 {_editableColumns.Count}개, {path}");
             }
-            catch (Exception e) { EditorUtility.DisplayDialog(DialogTitle, "내보내기 실패:\n" + e.Message, "확인"); }
+            catch (Exception e) { EditorUtility.DisplayDialog(DialogTitle, "CSV를 저장하지 못했습니다.\n" + e.Message, "확인"); }
         }
 
         private static void ImportColumnsCsv()
         {
             if (_editableColumns.Count == 0)
             {
-                EditorUtility.DisplayDialog(DialogTitle, "먼저 '필드 목록 가져오기'로 컬럼을 불러오세요. CSV는 컬럼명으로 매칭합니다.", "확인");
+                EditorUtility.DisplayDialog(DialogTitle, "먼저 '필드 목록 가져오기'를 누르세요.", "확인");
                 return;
             }
 
             var path = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                path = EditorUtility.OpenFilePanel("컬럼 설정 CSV 불러오기", "", "csv");
+                path = EditorUtility.OpenFilePanel("유저 데이터 CSV 불러오기", "", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
             ProjectPrefs.SetString(PrefsKeyCsvPath, path);
 
             string[] lines;
             try { lines = File.ReadAllLines(path); }
-            catch (Exception e) { EditorUtility.DisplayDialog(DialogTitle, "읽기 실패:\n" + e.Message, "확인"); return; }
+            catch (Exception e) { EditorUtility.DisplayDialog(DialogTitle, "CSV를 읽지 못했습니다.\n" + e.Message, "확인"); return; }
 
             var byName = new Dictionary<string, EditableColumn>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in _editableColumns) byName[c.Name] = c;
@@ -550,7 +550,7 @@ namespace TrueBase.Editor
             ValidateColumnTypes();
             _previewText = "";
 
-            Debug.Log($"[Supabase] CSV 불러오기 완료: {applied}개 컬럼 적용 ← {path}");
+            Debug.Log($"[Supabase] 유저 데이터 CSV 불러오기: 필드 {applied}개, {path}");
             GC.ReportImportIssues(DialogTitle, applied, unknown, CollectUnresolvedColumnNames());
 
             if (consoleTypeKept.Count > 0)
@@ -564,8 +564,8 @@ namespace TrueBase.Editor
 
             if (legacyConverted)
                 EditorUtility.DisplayDialog(DialogTitle,
-                    "예전 형식의 CSV를 인식해 최신 형식으로 변환해 불러왔습니다.\n" +
-                    "'CSV로 저장하기'로 다시 저장하면 파일이 최신 형식(한글 헤더·숫자 저장주기)으로 갱신됩니다.",
+                    "예전 형식의 CSV를 불러왔습니다.\n" +
+                    "'CSV로 저장하기'로 다시 저장하면 지금 형식으로 바뀝니다.",
                     "확인");
         }
 
@@ -574,10 +574,10 @@ namespace TrueBase.Editor
             var remembered = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
             var dir  = string.IsNullOrEmpty(remembered) ? "" : (Path.GetDirectoryName(remembered) ?? "");
             var name = string.IsNullOrEmpty(remembered) ? "user_data_columns.csv" : Path.GetFileName(remembered);
-            var path = EditorUtility.SaveFilePanel("CSV 파일 위치 지정", dir, name, "csv");
+            var path = EditorUtility.SaveFilePanel("CSV 파일 위치 변경", dir, name, "csv");
             if (string.IsNullOrEmpty(path)) return;
             ProjectPrefs.SetString(PrefsKeyCsvPath, path);
-            Debug.Log($"[Supabase] CSV 위치 설정: {path}");
+            Debug.Log($"[Supabase] 유저 데이터 CSV 위치: {path}");
         }
 
         private static void OpenColumnsCsv()
@@ -677,7 +677,7 @@ namespace TrueBase.Editor
             if (unspecified.Count > 0)
             {
                 EditorUtility.DisplayDialog(DialogTitle,
-                    "다음 필드의 타입이 미지정 상태입니다(jsonb). 운영 콘솔 데이터 필드에서 리스트·딕셔너리 타입을 정하거나 CSV에서 지정한 뒤 다시 생성하세요:\n\n• "
+                    "다음 필드의 타입이 정해지지 않았습니다. 운영 콘솔 데이터 필드에서 리스트·딕셔너리 타입을 정하거나 CSV에서 지정한 뒤 다시 생성하세요:\n\n• "
                     + string.Join("\n• ", unspecified), "확인");
                 return;
             }
@@ -686,7 +686,7 @@ namespace TrueBase.Editor
             if (defaultMissing.Count > 0)
             {
                 EditorUtility.DisplayDialog(DialogTitle,
-                    "다음 컬럼에 기본값이 없습니다. CSV의 default 열에 기본값을 지정한 뒤 다시 생성하세요:\n\n• "
+                    "다음 필드에 기본값이 없습니다. CSV의 기본값 열에 적은 뒤 다시 생성하세요:\n\n• "
                     + string.Join("\n• ", defaultMissing), "확인");
                 return;
             }
@@ -695,7 +695,7 @@ namespace TrueBase.Editor
             if (clashing.Count > 0)
             {
                 EditorUtility.DisplayDialog(DialogTitle,
-                    "다음 필드는 생성되는 클래스 안의 이름과 겹칩니다. CSV의 필드명 열에 코드에서 쓸 다른 이름을 적은 뒤 다시 생성하세요:\n\n• "
+                    "다음 필드는 생성되는 클래스 안의 이름과 겹칩니다. CSV의 코드 이름 열에 다른 이름을 적은 뒤 다시 생성하세요:\n\n• "
                     + string.Join("\n• ", clashing), "확인");
                 return;
             }
