@@ -103,10 +103,11 @@ namespace TrueBase.Editor
 
         /// <summary>user_data 등 테이블 구조가 담긴 PostgREST OpenAPI JSON을 콘솔 서버에서 받습니다.</summary>
         public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds) =>
-            FetchOpenApiJson(projectUrl, generatorToken, timeoutSeconds, out _);
+            FetchOpenApiJson(projectUrl, generatorToken, timeoutSeconds, out _, out _);
 
         /// <param name="publicFields">운영 콘솔에서 다른 플레이어에게 공개로 켠 유저 데이터 필드. 콘솔 서버가 알려 주지 않았으면 null.</param>
-        public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds, out HashSet<string> publicFields)
+        /// <param name="serverFields">운영 콘솔에서 정한 서버 데이터 필드. 콘솔 서버가 알려 주지 않았으면 null.</param>
+        public static string FetchOpenApiJson(string projectUrl, string generatorToken, int timeoutSeconds, out HashSet<string> publicFields, out List<OpenApiColumn> serverFields)
         {
             var data = CallConsole(projectUrl, generatorToken, "generator.getOpenApi", timeoutSeconds);
             var json = data?["openApi"]?.Value<string>();
@@ -115,8 +116,23 @@ namespace TrueBase.Editor
             publicFields = data["publicFields"] is JArray list
                 ? new HashSet<string>(list.Select(x => x.Value<string>()), StringComparer.Ordinal)
                 : null;
+            serverFields = ParseServerFields(data["serverFields"] as JArray);
             return json;
         }
+
+        /// <summary>콘솔 서버가 준 서버 데이터 필드 목록 <c>[{ name, type, description, isPublic }]</c>. null 이면 null.</summary>
+        internal static List<OpenApiColumn> ParseServerFields(JArray fields) =>
+            fields?.Select(f => new OpenApiColumn(
+                f.Value<string>("name"),
+                f.Value<string>("type") switch
+                {
+                    "int"  => "long",
+                    "bool" => "bool",
+                    "text" => "string",
+                    var other => throw new IOException($"모르는 서버 데이터 타입입니다: {other}. SDK를 올리세요."),
+                },
+                f.Value<string>("description"), defaultValue: f.Value<string>("type") == "text" ? "\"\"" : null,
+                isPublic: f.Value<bool?>("isPublic") == true)).ToList();
 
         /// <summary>
         /// OpenAPI JSON에서 테이블 스키마를 찾아 컬럼 목록으로 변환합니다.
@@ -212,12 +228,14 @@ namespace TrueBase.Editor
         /// <c>namespaceName</c>이 비어 있으면 네임스페이스 없이 생성합니다.
         /// </summary>
         /// <param name="protectValues">숫자·참거짓을 메모리 조작을 막는 타입으로 담을지. 하나짜리 값은 프로퍼티 타입이 그대로라 게임 코드가 안 바뀌고, 리스트·딕셔너리는 원소 타입이 바뀝니다.</param>
+        /// <param name="serverFields">서버 데이터 필드. 있으면 읽어 담을 <c>ServerData</c> 클래스를 함께 만듭니다.</param>
         public static string GenerateSource(
             IReadOnlyList<OpenApiColumn> columns,
             string className,
             string namespaceName,
             string tableLabel,
-            bool protectValues = true)
+            bool protectValues = true,
+            IReadOnlyList<OpenApiColumn> serverFields = null)
         {
             if (columns == null || columns.Count == 0)
                 throw new InvalidOperationException("생성할 컬럼이 없습니다.");
@@ -247,7 +265,7 @@ namespace TrueBase.Editor
                 sb.AppendLine("{");
             }
 
-            AppendStaticUserSaveClass(sb, indent, className.Trim(), tableLabel, columns, protectValues);
+            AppendStaticUserSaveClass(sb, indent, className.Trim(), tableLabel, columns, protectValues, serverFields ?? Array.Empty<OpenApiColumn>());
 
             if (useNs)
                 sb.AppendLine("}");
@@ -264,7 +282,8 @@ namespace TrueBase.Editor
             string className,
             string tableLabel,
             IReadOnlyList<OpenApiColumn> columns,
-            bool protectValues)
+            bool protectValues,
+            IReadOnlyList<OpenApiColumn> serverFields)
         {
             string TypeOf(OpenApiColumn c) => protectValues ? GeneratorTypeCatalog.ToSafeType(c.ClrType) : c.ClrType;
 
@@ -368,34 +387,48 @@ namespace TrueBase.Editor
             }
 
             AppendSeedDefaultHooks(sb, indent, className, seedHookColumns);
-            AppendPublicDataClass(sb, indent, className, columns.Where(c => c.IsPublic).ToList());
+            AppendReadOnlyDataClass(sb, indent, PublicDataClassMark,
+                "다른 플레이어에게 공개한 필드. Supabase.GetPublicDataAsync&lt;" + className + ".PublicData&gt;(계정 ID)로 읽습니다.",
+                columns.Where(c => c.IsPublic).Concat(serverFields.Where(c => c.IsPublic)).ToList());
+            AppendReadOnlyDataClass(sb, indent, ServerDataClassMark,
+                "서버만 고치는 값. Supabase.GetServerDataAsync&lt;" + className + ".ServerData&gt;()로 읽습니다.", serverFields);
 
             sb.AppendLine(indent + "}");
         }
 
         /// <summary>생성되는 클래스 안에 이미 있는 이름이 되는 필드들. 그대로 만들면 컴파일되지 않는다.</summary>
-        internal static List<string> NamesTakenByGeneratedClass(IReadOnlyList<OpenApiColumn> columns)
+        internal static List<string> NamesTakenByGeneratedClass(IReadOnlyList<OpenApiColumn> columns, IReadOnlyList<OpenApiColumn> serverFields = null)
         {
+            serverFields ??= Array.Empty<OpenApiColumn>();
             var taken = new HashSet<string> { "Row", "Instance" };
-            if (columns.Any(c => c.IsPublic)) taken.Add("PublicData");
-            return columns.Where(c => c.Name != "updated_at" && taken.Contains(ToPascalCase(MemberSourceOf(c)))).Select(c => c.Name).ToList();
+            if (columns.Any(c => c.IsPublic) || serverFields.Any(c => c.IsPublic)) taken.Add("PublicData");
+            if (serverFields.Count > 0) taken.Add("ServerData");
+            // 공개한 것끼리는 PublicData 한 클래스에 담긴다. 콘솔이 겹치는 이름을 막지만 CSV 로 바꾼 필드명은 모른다.
+            var publicServer = new HashSet<string>(serverFields.Where(c => c.IsPublic).Select(c => ToPascalCase(c.Name)));
+            return columns.Where(c =>
+            {
+                var name = ToPascalCase(MemberSourceOf(c));
+                return c.Name != "updated_at" && (taken.Contains(name) || (c.IsPublic && publicServer.Contains(name)));
+            }).Select(c => c.Name).ToList();
         }
 
         /// <summary>생성 파일에 공개 필드 클래스가 있는지 찾는 글자.</summary>
         internal const string PublicDataClassMark = "public sealed class PublicData";
+        /// <summary>생성 파일에 서버 데이터 클래스가 있는지 찾는 글자.</summary>
+        internal const string ServerDataClassMark = "public sealed class ServerData";
 
         /// <summary>
-        /// 운영 콘솔에서 공개로 켠 필드만 모은 클래스. 다른 플레이어의 값을 읽어 담기만 하므로 저장·변경 감지가 없다.
+        /// 서버에서 읽은 값을 담기만 하는 클래스(PublicData·ServerData). 저장·변경 감지가 없다.
         /// 공개 필드(프로퍼티 아님)로 만든다 — IL2CPP 가 코드에서 안 부르는 setter 를 덜어내면 기기에서만 값이 비고, 필드는 읽는 코드가 있으면 남는다.
         /// </summary>
-        private static void AppendPublicDataClass(StringBuilder sb, string indent, string className, IReadOnlyList<OpenApiColumn> columns)
+        private static void AppendReadOnlyDataClass(StringBuilder sb, string indent, string classMark, string summary, IReadOnlyList<OpenApiColumn> columns)
         {
             if (columns.Count == 0) return;
 
             sb.AppendLine();
-            sb.AppendLine(indent + "    /// <summary>다른 플레이어에게 공개한 필드. Supabase.GetPublicDataAsync&lt;" + className + ".PublicData&gt;(계정 ID)로 읽습니다.</summary>");
+            sb.AppendLine(indent + "    /// <summary>" + summary + "</summary>");
             sb.AppendLine(indent + "    [UnityEngine.Scripting.Preserve]");
-            sb.AppendLine(indent + "    " + PublicDataClassMark);
+            sb.AppendLine(indent + "    " + classMark);
             sb.AppendLine(indent + "    {");
             foreach (var c in columns)
             {
@@ -406,9 +439,12 @@ namespace TrueBase.Editor
                 else if (TryGetCollectionInit(c.ClrType, out var collection))
                     init = " = " + collection;
 
+                // 클래스와 이름이 같은 멤버는 컴파일되지 않는다.
+                var member = ToPascalCase(MemberSourceOf(c));
+                if (classMark.EndsWith(" " + member, StringComparison.Ordinal)) member += "_";
                 if (string.IsNullOrWhiteSpace(c.Comment) == false)
                     sb.AppendLine(indent + "        /// <summary>" + EscapeXml(c.Comment.Trim()) + "</summary>");
-                sb.AppendLine(indent + "        [JsonProperty(\"" + EscapeCSharpString(c.Name) + "\")] public " + c.ClrType + " " + ToPascalCase(MemberSourceOf(c)) + init + ";");
+                sb.AppendLine(indent + "        [JsonProperty(\"" + EscapeCSharpString(c.Name) + "\")] public " + c.ClrType + " " + member + init + ";");
             }
             sb.AppendLine(indent + "    }");
         }

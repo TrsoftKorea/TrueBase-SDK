@@ -345,6 +345,26 @@ namespace TrueBase.Core.Data
                 : SupabaseResult<PlayerPublicData<T>>.Success(r.Data[0]);
         }
 
+        /// <summary>내 서버 데이터를 읽습니다. 한 번도 바뀌지 않은 필드는 응답에 없어 <typeparamref name="T"/>의 초기값으로 남습니다.</summary>
+        /// <returns>값과, 형식이 맞지 않아 초기값으로 둔 필드 이름들(없으면 null).</returns>
+        public async Task<SupabaseResult<(T Data, string UnreadFields)>> GetServerDataAsync<T>(string accessToken)
+            where T : new()
+        {
+            var r = await CallRpcAsync(accessToken, "ts_server_data_get", "{}");
+            if (!r.IsSuccess)
+                return SupabaseResult<(T, string)>.Fail(r.ErrorCode);
+
+            try
+            {
+                var data = ReadPublicFields<T>(JsonConvert.DeserializeObject<JObject>(r.Data, PublicDataSettings), out var unread);
+                return SupabaseResult<(T, string)>.Success((data, unread));
+            }
+            catch (Exception e)
+            {
+                return SupabaseResult<(T, string)>.Fail("server_data_parse:" + e.Message);
+            }
+        }
+
         // 저장된 값이 없는(null) 필드는 뺀다 — 숫자 칸이면 읽기가 통째로 실패하고, 리스트 칸이면 빈 리스트가 null 로 바뀐다.
         // 형식이 맞지 않는 필드도 뺀다 — 조작한 앱이 이상한 값을 저장한 한 사람 때문에 함께 읽은 모두가 실패하지 않게.
         private static T ReadPublicFields<T>(JObject data, out string unreadFields) where T : new()

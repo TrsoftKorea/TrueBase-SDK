@@ -685,6 +685,12 @@ namespace TrueBase.Unity
         public static Task<SupabaseResult<IReadOnlyList<PlayerPublicData<T>>>> GetPublicDataAsync<T>(IEnumerable<string> accountIds) where T : new() =>
             SupabaseSDK.TryGetPublicDataAsync<T>(accountIds);
 
+        // ── 서버 데이터 ──
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetServerDataAsync{T}"/>
+        public static Task<SupabaseResult<T>> GetServerDataAsync<T>() where T : new() =>
+            SupabaseSDK.TryGetServerDataAsync<T>();
+
         // ── 커스텀 함수 ──
 
         /// <inheritdoc cref="SupabaseSDK.TryCallFunctionAsync(string, object)"/>

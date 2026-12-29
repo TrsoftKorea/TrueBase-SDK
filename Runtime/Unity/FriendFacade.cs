@@ -157,6 +157,15 @@ namespace TrueBase.Unity
             return await _friend.GetPublicDataAsync<T>(token, accountIds);
         }
 
+        public async Task<SupabaseResult<(T Data, string UnreadFields)>> GetServerDataAsync<T>() where T : new()
+        {
+            var token = RequireToken(_sessionGetter?.Invoke());
+            if (token == null)
+                return SupabaseResult<(T, string)>.Fail(SupabaseErrorCode.NotSignedIn);
+
+            return await _friend.GetServerDataAsync<T>(token);
+        }
+
         /// <summary>세션에서 액세스 토큰을 추출합니다. 세션이 null이거나 토큰이 비어 있으면 null.</summary>
         private static string RequireToken(SupabaseSession session)
         {

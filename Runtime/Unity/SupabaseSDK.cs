@@ -427,6 +427,7 @@ namespace TrueBase.Unity
             public const string PlayerBlockedAmong = "Supabase.Player.BlockedAmong";
             public const string PlayerReport = "Supabase.Player.Report";
             public const string PublicDataGet = "Supabase.Player.PublicDataGet";
+            public const string ServerDataGet = "Supabase.Player.ServerDataGet";
             public const string FunctionCall = "Supabase.Function.Call";
             public const string MatchLobbyCreate = "Supabase.MatchLobby.Create";
             public const string MatchLobbyInvite = "Supabase.MatchLobby.Invite";
@@ -3679,6 +3680,24 @@ namespace TrueBase.Unity
             if (r.IsSuccess)
                 foreach (var player in r.Data) WarnUnreadPublicFields(player);
             return LogAndReturnResult(ApiLogTags.PublicDataGet, r);
+        }
+
+        /// <summary>
+        /// <c>ts_server_data_get</c> — 내 서버 데이터를 읽습니다. 서버 데이터는 좋아요 수처럼 서버만 고치는 값이고, 필드는 운영 콘솔 데이터 필드에서
+        /// 정합니다. <typeparamref name="T"/>에는 클래스 생성기가 만든 <c>PlayerSave.ServerData</c>를 씁니다. 부를 때마다 서버에서 읽습니다.
+        /// </summary>
+        public static async Task<SupabaseResult<T>> TryGetServerDataAsync<T>() where T : new()
+        {
+            var ready = await EnsureReadySessionForReadAsync();
+            if (!ready.IsSuccess)
+                return LogAndReturnResult(ApiLogTags.ServerDataGet, SupabaseResult<T>.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn));
+
+            var r = await Friend.GetServerDataAsync<T>();
+            if (!r.IsSuccess)
+                return LogAndReturnResult(ApiLogTags.ServerDataGet, SupabaseResult<T>.Fail(r.ErrorCode));
+            if (r.Data.UnreadFields != null)
+                Debug.LogWarning($"[{ApiLogTags.ServerDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 필드: {r.Data.UnreadFields}. 유저 데이터 클래스를 다시 생성하세요.");
+            return LogAndReturnResult(ApiLogTags.ServerDataGet, SupabaseResult<T>.Success(r.Data.Data));
         }
 
         /// <summary>

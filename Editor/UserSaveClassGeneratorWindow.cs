@@ -30,6 +30,7 @@ namespace TrueBase.Editor
         private static bool _columnsFetched;
         private static string _fetchError = "";
         private static List<string> _warnings = new List<string>();
+        private static List<OpenApiColumn> _serverFields = new List<OpenApiColumn>();
         private static Vector2 _columnScroll;
         private static string _columnFilter = "";
         private static string _previewText = "";
@@ -79,6 +80,9 @@ namespace TrueBase.Editor
                 if (publicNames.Count > 0)
                     EditorGUILayout.HelpBox("다른 플레이어에게 공개한 필드: " + string.Join(", ", publicNames)
                         + "\nPublicData 클래스에도 담깁니다.", MessageType.Info);
+                if (_serverFields.Count > 0)
+                    EditorGUILayout.HelpBox("서버 데이터 필드: " + string.Join(", ", _serverFields.Select(f => f.Name))
+                        + "\nServerData 클래스에 담깁니다.", MessageType.Info);
 
                 EditorGUILayout.Space(8);
                 using (new EditorGUILayout.HorizontalScope())
@@ -264,7 +268,8 @@ namespace TrueBase.Editor
             {
                 EditorUtility.DisplayProgressBar(DialogTitle, "user_data 필드 목록을 가져오는 중…", 0.4f);
 
-                var json = PostgrestOpenApiUserSaveClass.FetchOpenApiJson(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds, out var publicFields);
+                var json = PostgrestOpenApiUserSaveClass.FetchOpenApiJson(settings.projectUrl, GC.GetGeneratorToken(), settings.timeoutSeconds, out var publicFields, out var serverFields);
+                _serverFields = serverFields ?? new List<OpenApiColumn>();
 
                 var skip = ParseSkip(SkipColumns);
                 var parsed = PostgrestOpenApiUserSaveClass.ParseTableColumns(json, "user_data", skip);
@@ -277,6 +282,9 @@ namespace TrueBase.Editor
                 _warnings = new List<string>(parsed.Warnings);
                 if (publicFields == null && ExistingClassContains(PostgrestOpenApiUserSaveClass.PublicDataClassMark))
                     _warnings.Add("콘솔 서버에서 공개 필드 목록을 받지 못했습니다. 지금 저장하면 PublicData 클래스가 사라집니다. 필드 목록을 다시 가져오세요.");
+
+                if (serverFields == null && ExistingClassContains(PostgrestOpenApiUserSaveClass.ServerDataClassMark))
+                    _warnings.Add("콘솔 서버에서 서버 데이터 필드 목록을 받지 못했습니다. 지금 저장하면 ServerData 클래스가 사라집니다. 필드 목록을 다시 가져오세요.");
 
                 if (parsed.Columns == null || parsed.Columns.Count == 0)
                 {
@@ -683,7 +691,7 @@ namespace TrueBase.Editor
                 return;
             }
 
-            var clashing = PostgrestOpenApiUserSaveClass.NamesTakenByGeneratedClass(cols);
+            var clashing = PostgrestOpenApiUserSaveClass.NamesTakenByGeneratedClass(cols, _serverFields);
             if (clashing.Count > 0)
             {
                 EditorUtility.DisplayDialog(DialogTitle,
@@ -693,7 +701,7 @@ namespace TrueBase.Editor
             }
 
             var ns = EditorSettings.projectGenerationRootNamespace?.Trim() ?? "";
-            _previewText = PostgrestOpenApiUserSaveClass.GenerateSource(cols, ClassName, ns, "user_data", _protectValues ?? !ExistingClassTurnsProtectOff());
+            _previewText = PostgrestOpenApiUserSaveClass.GenerateSource(cols, ClassName, ns, "user_data", _protectValues ?? !ExistingClassTurnsProtectOff(), _serverFields);
 
             var existingPath = FindExistingClassAssetPath();
             if (existingPath != null && File.Exists(existingPath))
