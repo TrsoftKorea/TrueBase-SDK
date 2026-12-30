@@ -18,6 +18,10 @@ namespace TrueBase.Unity
         private readonly Action<IReadOnlyList<ChatMessage>> _onMessages;
         private readonly List<ChatMessage> _batch = new List<ChatMessage>();
 
+        // 처음 조회를 마친 채널. 처음 받는 묶음만 _recentCount 개로 줄인다.
+        private readonly HashSet<string> _primed = new HashSet<string>();
+        private readonly int _recentCount;
+
         private readonly float _minInterval;
         private readonly float _maxInterval;
 
@@ -29,9 +33,11 @@ namespace TrueBase.Unity
             IEnumerable<string> channelCodes,
             Action<IReadOnlyList<ChatMessage>> onMessages,
             float minIntervalSeconds,
-            float maxIntervalSeconds)
+            float maxIntervalSeconds,
+            int recentCount)
         {
             _owner = owner;
+            _recentCount = Math.Min(MaxRecentCount, Math.Max(1, recentCount));
             _onMessages = onMessages;
             _minInterval = Math.Max(0.5f, minIntervalSeconds);
             _maxInterval = Math.Max(_minInterval, maxIntervalSeconds);
@@ -56,6 +62,27 @@ namespace TrueBase.Unity
 
         public bool IsDisposed { get; private set; }
 
+        internal const int MaxRecentCount = 50;
+
+        /// <summary>길드 채널을 되감을 때마다 는다. 되감기 전에 보낸 조회의 답을 가려내는 데 쓴다.</summary>
+        internal int GuildEpoch { get; private set; }
+
+        /// <summary>길드가 바뀌면 길드 채널만 처음부터 다시 받습니다.</summary>
+        internal void ResetGuildChannel()
+        {
+            if (!_cursors.ContainsKey(ChatFacade.GuildChannelCode))
+                return;
+
+            _cursors[ChatFacade.GuildChannelCode] = 0L;
+            _primed.Remove(ChatFacade.GuildChannelCode);
+            GuildEpoch++;
+            _interval = _minInterval;
+            _nextDueTime = float.MinValue;
+        }
+
+        internal bool HasGuildMessages =>
+            _cursors.TryGetValue(ChatFacade.GuildChannelCode, out var cursor) && cursor > 0;
+
         /// <summary>
         /// 채널의 커서를 되감아 다음 조회에서 최근 메시지를 다시 받게 합니다.
         /// 채팅창을 다시 열 때 지난 대화를 채우는 용도입니다.
@@ -65,6 +92,7 @@ namespace TrueBase.Unity
             var codes = new List<string>(_cursors.Keys);
             foreach (var code in codes)
                 _cursors[code] = 0L;
+            _primed.Clear();
 
             _interval = _minInterval;
             _nextDueTime = float.MinValue;
@@ -88,7 +116,8 @@ namespace TrueBase.Unity
         /// 채널이 여럿이어도 한 번만, 시간순으로 합쳐 넘깁니다 — 게임이 다시 정렬할 일이 없도록.
         /// 새 메시지가 없으면 간격을 늘려 빈 응답 폴링을 줄이고, 오면 최소 간격으로 되돌립니다.
         /// </summary>
-        internal void Apply(float now, IReadOnlyDictionary<string, IReadOnlyList<ChatMessage>> byChannel)
+        /// <param name="guildEpoch">조회를 보낼 때의 <see cref="GuildEpoch"/>. 그사이 길드가 바뀌었으면 길드 채널의 답은 버립니다.</param>
+        internal void Apply(float now, IReadOnlyDictionary<string, IReadOnlyList<ChatMessage>> byChannel, int guildEpoch)
         {
             _batch.Clear();
 
@@ -96,16 +125,27 @@ namespace TrueBase.Unity
             {
                 foreach (var pair in byChannel)
                 {
+                    var isGuild = pair.Key == ChatFacade.GuildChannelCode;
+                    if (isGuild && guildEpoch != GuildEpoch)
+                        continue;
+
                     var list = pair.Value;
                     if (list == null || list.Count == 0)
+                    {
+                        // 빈 채널은 여기서 첫 조회가 끝난다. 길드 채널이 빈 것은 아직 가입하지 않은 것일 수 있어 끝난 것으로 보지 않는다.
+                        if (!isGuild)
+                            _primed.Add(pair.Key);
                         continue;
+                    }
 
                     // 서버가 오래된 순으로 주므로 마지막 것이 가장 큰 id다.
                     var last = list[list.Count - 1].Id;
                     if (_cursors.TryGetValue(pair.Key, out var prev) && last > prev)
                         _cursors[pair.Key] = last;
 
-                    _batch.AddRange(list);
+                    var from = _primed.Add(pair.Key) ? Math.Max(0, list.Count - _recentCount) : 0;
+                    for (var i = from; i < list.Count; i++)
+                        _batch.Add(list[i]);
                 }
             }
 
@@ -142,6 +182,12 @@ namespace TrueBase.Unity
     /// </summary>
     internal sealed class ChatFacade
     {
+        /// <summary>길드 채팅의 채널 코드. 범위(내 길드)는 서버가 정한다.</summary>
+        internal const string GuildChannelCode = "guild";
+
+        // 마지막으로 알게 된 내 길드. null 은 아직 모름, 빈 문자열은 길드 없음.
+        private string _myGuildId;
+
         private readonly SupabaseChatService _chat;
         private readonly Func<SupabaseSession> _sessionGetter;
 
@@ -235,12 +281,13 @@ namespace TrueBase.Unity
             IEnumerable<string> channelCodes,
             Action<IReadOnlyList<ChatMessage>> onMessages,
             float minIntervalSeconds = 2f,
-            float maxIntervalSeconds = 10f)
+            float maxIntervalSeconds = 10f,
+            int recentCount = ChatSubscription.MaxRecentCount)
         {
             if (channelCodes == null)
                 return SupabaseResult<ChatSubscription>.Fail(SupabaseErrorCode.ChatChannelsEmpty);
 
-            var sub = new ChatSubscription(this, channelCodes, onMessages, minIntervalSeconds, maxIntervalSeconds);
+            var sub = new ChatSubscription(this, channelCodes, onMessages, minIntervalSeconds, maxIntervalSeconds, recentCount);
             if (sub.Cursors.Count == 0)
                 return SupabaseResult<ChatSubscription>.Fail(SupabaseErrorCode.ChatChannelsEmpty);
 
@@ -249,6 +296,34 @@ namespace TrueBase.Unity
         }
 
         internal void Remove(ChatSubscription sub) => _subscriptions.Remove(sub);
+
+        /// <summary>
+        /// 내 길드를 알게 될 때마다 부릅니다. 길드가 바뀌었으면 길드 채널을 처음부터 다시 받습니다 —
+        /// 앞 길드의 커서를 그대로 쓰면 새 길드의 지난 대화가 빠집니다.
+        /// </summary>
+        /// <param name="guildId">길드 ID. 길드가 없으면 빈 문자열.</param>
+        /// <param name="entered">방금 들어간 것이면 true, 조회로 알게 된 것이면 false.</param>
+        internal void NoteMyGuild(string guildId, bool entered = false)
+        {
+            guildId = guildId ?? string.Empty;
+            var before = _myGuildId;
+            _myGuildId = guildId;
+            if (before == guildId)
+                return;
+
+            // 앞 길드를 모른 채 조회로 알게 된 길드는 지금 받고 있는 그 길드일 수 있어 그대로 둔다.
+            // 방금 들어갔거나 길드가 없어졌으면 지금 커서는 앞 길드의 것이다.
+            if (before == null && guildId.Length > 0 && !entered)
+                return;
+
+            foreach (var sub in _subscriptions)
+            {
+                // 길드가 없다가 승인된 뒤, 게임이 알기 전에 조회가 먼저 받은 대화는 이미 새 길드의 것이다.
+                if (before?.Length == 0 && sub.HasGuildMessages)
+                    continue;
+                sub.ResetGuildChannel();
+            }
+        }
 
         /// <summary>
         /// 만기된 구독만 조회합니다. <see cref="SupabaseRuntime.Update"/> 등에서 호출하세요.
@@ -282,12 +357,13 @@ namespace TrueBase.Unity
                 if (!sub.IsDue(realtimeSinceStartup))
                     continue;
 
+                var guildEpoch = sub.GuildEpoch;
                 var r = await _chat.FetchManyAsync(token, sub.Cursors);
                 if (sub.IsDisposed)
                     continue;
 
                 if (r.IsSuccess)
-                    sub.Apply(realtimeSinceStartup, r.Data);
+                    sub.Apply(realtimeSinceStartup, r.Data, guildEpoch);
                 else
                     sub.ApplyFailure(realtimeSinceStartup);
             }
@@ -303,6 +379,7 @@ namespace TrueBase.Unity
 
             _subscriptions.Clear();
             _channelCache = null;
+            _myGuildId = null;
         }
 
         /// <summary>세션에서 액세스 토큰을 추출합니다. 세션이 null이거나 토큰이 비어 있으면 null.</summary>

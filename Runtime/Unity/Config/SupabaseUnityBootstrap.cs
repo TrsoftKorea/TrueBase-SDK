@@ -34,6 +34,7 @@ namespace TrueBase.Unity.Config
         public SupabaseChatService ChatService { get; private set; }
         public SupabaseIAPService IAPService { get; private set; }
         public SupabaseFriendService FriendService { get; private set; }
+        internal SupabaseGuildService GuildService { get; private set; }
         public SupabaseMatchLobbyService MatchLobbyService { get; private set; }
         public SupabaseCustomerCenterService CustomerCenterService { get; private set; }
         /// <summary><see cref="SupabaseSettings.customerCenterUrl"/>.</summary>
@@ -142,7 +143,10 @@ namespace TrueBase.Unity.Config
             LeaderboardService = new SupabaseLeaderboardService(
                 options.ProjectURL,
                 options.PublishableKey,
-                http);
+                http,
+                sendOnce);
+
+            GuildService = new SupabaseGuildService(options.ProjectURL, options.PublishableKey, http, sendOnce);
 
             MatchResultService = new SupabaseMatchResultService(
                 options.ProjectURL,

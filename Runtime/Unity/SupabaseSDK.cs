@@ -65,6 +65,7 @@ namespace TrueBase.Unity
         private static CouponFacade _coupon;
         private static ChatFacade _chat;
         private static FriendFacade _friend;
+        private static GuildFacade _guild;
         private static MatchLobbyFacade _matchLobby;
         private static Task _chatTickTask;
         private static RemoteConfigFacade _remoteConfig;
@@ -402,6 +403,12 @@ namespace TrueBase.Unity
             public const string LeaderboardPlayer = "Supabase.Leaderboard.Player";
             public const string LeaderboardSetPlayerData = "Supabase.Leaderboard.SetPlayerData";
             public const string LeaderboardDeleteMyScore = "Supabase.Leaderboard.DeleteMyScore";
+            public const string LeaderboardSharedTable = "Supabase.Leaderboard.SharedTable";
+            public const string LeaderboardSharedSubmit = "Supabase.Leaderboard.SharedSubmit";
+            public const string LeaderboardSharedGet = "Supabase.Leaderboard.SharedGet";
+            public const string LeaderboardSharedRange = "Supabase.Leaderboard.SharedRange";
+            public const string LeaderboardSharedSetData = "Supabase.Leaderboard.SharedSetData";
+            public const string LeaderboardSharedDelete = "Supabase.Leaderboard.SharedDelete";
             public const string MatchResultReport = "Supabase.MatchResult.Report";
             public const string MatchResultReportSolo = "Supabase.MatchResult.ReportSolo";
             public const string MatchResultStats = "Supabase.MatchResult.Stats";
@@ -429,6 +436,23 @@ namespace TrueBase.Unity
             public const string PublicDataGet = "Supabase.Player.PublicDataGet";
             public const string ServerDataGet = "Supabase.Player.ServerDataGet";
             public const string FunctionCall = "Supabase.Function.Call";
+            public const string CheatReport = "Supabase.Cheat.Report";
+            public const string GuildCreate = "Supabase.Guild.Create";
+            public const string GuildUpdate = "Supabase.Guild.Update";
+            public const string GuildDelete = "Supabase.Guild.Delete";
+            public const string GuildCheckName = "Supabase.Guild.CheckName";
+            public const string GuildSearch = "Supabase.Guild.Search";
+            public const string GuildGetMine = "Supabase.Guild.GetMine";
+            public const string GuildGet = "Supabase.Guild.Get";
+            public const string GuildJoin = "Supabase.Guild.Join";
+            public const string GuildCancelRequest = "Supabase.Guild.CancelRequest";
+            public const string GuildMyRequests = "Supabase.Guild.MyRequests";
+            public const string GuildSetMemberData = "Supabase.Guild.SetMemberData";
+            public const string GuildLeave = "Supabase.Guild.Leave";
+            public const string GuildRequests = "Supabase.Guild.Requests";
+            public const string GuildRespondRequest = "Supabase.Guild.RespondRequest";
+            public const string GuildKick = "Supabase.Guild.Kick";
+            public const string GuildTransfer = "Supabase.Guild.Transfer";
             public const string MatchLobbyCreate = "Supabase.MatchLobby.Create";
             public const string MatchLobbyInvite = "Supabase.MatchLobby.Invite";
             public const string MatchLobbyRespond = "Supabase.MatchLobby.Respond";
@@ -2343,6 +2367,23 @@ namespace TrueBase.Unity
                 // 넘기는 값이라 여기 넣지 않는다 — 그건 고쳐야 할 코드 오류다.
                 case SupabaseErrorCode.MatchLobbyNameTooLong:
 
+                // 길드 — 이름·정원·이미 가입함처럼 플레이어 상태로 정상 거절. 길드를 안 켰거나 그룹·추가 데이터가 틀린 것은
+                // 설정이나 게임 코드 문제라 여기 넣지 않는다.
+                case SupabaseErrorCode.GuildNotJoined:
+                case SupabaseErrorCode.GuildAlreadyJoined:
+                case SupabaseErrorCode.GuildNotFound:
+                case SupabaseErrorCode.GuildNotLeader:
+                case SupabaseErrorCode.GuildNameEmpty:
+                case SupabaseErrorCode.GuildNameTooLong:
+                case SupabaseErrorCode.GuildNameForbidden:
+                case SupabaseErrorCode.GuildNameTaken:
+                case SupabaseErrorCode.GuildFull:
+                case SupabaseErrorCode.GuildRequestLimitReached:
+                case SupabaseErrorCode.GuildRequestsFull:
+                case SupabaseErrorCode.GuildRequestNotFound:
+                case SupabaseErrorCode.GuildMemberNotFound:
+                case SupabaseErrorCode.GuildLeaderCannotLeave:
+
                 // 고객센터 — 로그인하지 않은 상태에서 연 경우. 게임이 "로그인 후 이용" 안내를 띄우면 된다.
                 case SupabaseErrorCode.CustomerCenterLoginRequired:
                 // 다른 화면이 떠 있어 창이 못 뜬 경우 — 코드 오류가 아니라 그 순간의 화면 상태다.
@@ -2856,6 +2897,19 @@ namespace TrueBase.Unity
             }
         }
 
+        /// <summary>길드 RPC. 내 길드가 바뀌면 길드 채팅 구독을 되감습니다.</summary>
+        internal static GuildFacade Guild
+        {
+            get
+            {
+                EnsureInitializedOrBootstrapSync();
+                if (_bootstrap == null)
+                    throw new InvalidOperationException("SupabaseSDK is not initialized. Call SupabaseUnityBootstrap.Initialize first.");
+
+                return _guild ??= new GuildFacade(_bootstrap.GuildService, () => _currentSession, (id, entered) => Chat.NoteMyGuild(id, entered));
+            }
+        }
+
         /// <summary>매치 로비(친구 초대·수락·시작 RPC). 폴링(<see cref="TryListMatchLobbiesAsync"/>)으로 상태 변화를 감지합니다.</summary>
         internal static MatchLobbyFacade MatchLobby
         {
@@ -3043,6 +3097,165 @@ namespace TrueBase.Unity
         {
             var r = await GetMailInboxCountsAsync();
             return LogAndReturnResult(ApiLogTags.MailboxCountsDetail, r);
+        }
+
+        // ── 로그인을 확인한 뒤 부르고 로그를 남기는 공통 꼴 ──
+
+        private static async Task<SupabaseResult<T>> ReadReadyAsync<T>(string tag, Func<Task<SupabaseResult<T>>> call)
+        {
+            var ready = await EnsureReadySessionForReadAsync();
+            return LogAndReturnResult(tag, ready.IsSuccess ? await call() : SupabaseResult<T>.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn));
+        }
+
+        private static async Task<SupabaseResult> ReadReadyAsync(string tag, Func<Task<SupabaseResult>> call)
+        {
+            var ready = await EnsureReadySessionForReadAsync();
+            return LogAndReturnResult(tag, ready.IsSuccess ? await call() : SupabaseResult.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn));
+        }
+
+        private static async Task<SupabaseResult<T>> WriteReadyAsync<T>(string tag, Func<Task<SupabaseResult<T>>> call)
+        {
+            var ready = await EnsureReadySessionAsync();
+            return LogAndReturnResult(tag, ready.IsSuccess ? await call() : SupabaseResult<T>.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn));
+        }
+
+        private static async Task<SupabaseResult> WriteReadyAsync(string tag, Func<Task<SupabaseResult>> call)
+        {
+            var ready = await EnsureReadySessionAsync();
+            return LogAndReturnResult(tag, ready.IsSuccess ? await call() : SupabaseResult.Fail(ready.ErrorCode ?? SupabaseErrorCode.NotSignedIn));
+        }
+
+        // ── 공용 리더보드 ──
+
+        /// <summary>공용 리더보드의 설정과 현재 회차 상태를 가져옵니다.</summary>
+        public static Task<SupabaseResult<LeaderboardTable>> TryGetSharedLeaderboardAsync(string code) =>
+            ReadReadyAsync(ApiLogTags.LeaderboardSharedTable, async () =>
+            {
+                // 서버의 정의 조회는 플레이어별 리더보드와 함께 쓴다.
+                var r = await Leaderboard.GetTableAsync(code);
+                return r.IsSuccess && r.Data.Scope != "shared"
+                    ? SupabaseResult<LeaderboardTable>.Fail(SupabaseErrorCode.LeaderboardTableNotFound)
+                    : r;
+            });
+
+        /// <summary>공용 기록에 점수를 반영합니다. 여러 플레이어가 같은 기록 ID로 보내면 한 기록에 반영됩니다. 넘긴 추가 데이터는 점수가 그대로여도 새 값으로 저장됩니다.</summary>
+        /// <param name="code">리더보드 코드.</param>
+        /// <param name="recordId">길드 ID처럼 게임이 정한 기록 ID. 100자까지.</param>
+        /// <param name="score">반영할 점수. 최고·최저·누적·최신 중 어떤 방식인지는 리더보드 설정이 정합니다.</param>
+        /// <param name="data">추가 데이터. null이면 저장된 값을 그대로 둡니다. (기본값: null)</param>
+        public static Task<SupabaseResult<LeaderboardSubmitResult>> TrySubmitSharedScoreAsync(string code, string recordId, double score, string data = null) =>
+            WriteReadyAsync(ApiLogTags.LeaderboardSharedSubmit, () => Leaderboard.SubmitSharedAsync(code, recordId, score, data));
+
+        /// <summary>공용 기록 하나와 순위를 가져옵니다. 기록이 없으면 <c>LeaderboardScoreNotFound</c>로 실패합니다.</summary>
+        public static Task<SupabaseResult<SharedLeaderboardRecord>> TryGetSharedRecordAsync(string code, string recordId, int? rotationCount = null) =>
+            ReadReadyAsync(ApiLogTags.LeaderboardSharedGet, () => Leaderboard.GetSharedAsync(code, recordId, rotationCount));
+
+        /// <summary>공용 리더보드의 순위 범위를 가져옵니다. 한 번에 최대 100건까지 반환됩니다.</summary>
+        public static Task<SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>> TryGetSharedRanksAsync(string code, int start = 1, int end = 100, int? rotationCount = null) =>
+            ReadReadyAsync(ApiLogTags.LeaderboardSharedRange, () => Leaderboard.GetSharedRangeAsync(code, start, end, rotationCount));
+
+        /// <summary>현재 회차에 있는 공용 기록의 추가 데이터만 바꿉니다. 점수는 그대로입니다.</summary>
+        public static Task<SupabaseResult> TrySetSharedDataAsync(string code, string recordId, string data) =>
+            WriteReadyAsync(ApiLogTags.LeaderboardSharedSetData, () => Leaderboard.SetSharedDataAsync(code, recordId, data));
+
+        /// <summary>현재 회차의 공용 기록을 삭제합니다. 기록이 없으면 아무것도 하지 않고 성공합니다.</summary>
+        public static Task<SupabaseResult> TryDeleteSharedRecordAsync(string code, string recordId) =>
+            WriteReadyAsync(ApiLogTags.LeaderboardSharedDelete, () => Leaderboard.DeleteSharedAsync(code, recordId));
+
+        // ── 길드 ──
+
+        /// <summary>길드를 만들고 길드장이 됩니다. 이미 길드에 가입해 있으면 실패하고, 넣어 둔 가입 신청은 모두 지워집니다.</summary>
+        /// <param name="name">길드 이름. 같은 그룹 안에서 겹칠 수 없습니다.</param>
+        /// <param name="group">언어·서버처럼 길드를 나누는 글자. 검색과 가입은 같은 그룹 안에서만 됩니다. (기본값: "")</param>
+        /// <param name="autoJoin">true면 승인 없이 바로 가입됩니다. (기본값: false)</param>
+        /// <param name="data">길드 추가 데이터. 서버는 해석하지 않습니다. (기본값: "")</param>
+        /// <param name="memberData">내 길드원 추가 데이터. (기본값: "")</param>
+        public static Task<SupabaseResult<GuildInfo>> TryCreateGuildAsync(string name, string group = "", bool autoJoin = false, string data = "", string memberData = "") =>
+            WriteReadyAsync(ApiLogTags.GuildCreate, () => Guild.CreateAsync(name, group, autoJoin, data, memberData));
+
+        /// <summary>내 길드의 정보를 고칩니다. 길드장만 할 수 있고, null로 둔 값은 바뀌지 않습니다.</summary>
+        public static Task<SupabaseResult<GuildInfo>> TryUpdateGuildAsync(string name = null, bool? autoJoin = null, string data = null) =>
+            WriteReadyAsync(ApiLogTags.GuildUpdate, () => Guild.UpdateAsync(name, autoJoin, data));
+
+        /// <summary>내 길드를 삭제합니다. 길드장만 할 수 있고, 길드원은 모두 길드가 없는 상태가 됩니다.</summary>
+        public static Task<SupabaseResult> TryDeleteGuildAsync() =>
+            WriteReadyAsync(ApiLogTags.GuildDelete, () => Guild.DeleteAsync());
+
+        /// <summary>길드 이름을 쓸 수 있는지 확인합니다. 쓸 수 없으면 그 이유로 실패합니다.</summary>
+        public static Task<SupabaseResult> TryCheckGuildNameAsync(string name, string group = "") =>
+            ReadReadyAsync(ApiLogTags.GuildCheckName, () => Guild.CheckNameAsync(name, group));
+
+        /// <summary>같은 그룹의 길드 목록을 가져옵니다. 이름을 넘기면 그 글자가 든 길드만 나옵니다.</summary>
+        public static Task<SupabaseResult<IReadOnlyList<GuildInfo>>> TrySearchGuildsAsync(string group = "", string name = null, GuildOrder order = GuildOrder.Latest, bool? autoJoin = null, int limit = 20) =>
+            ReadReadyAsync(ApiLogTags.GuildSearch, () => Guild.SearchAsync(group, name, order, autoJoin, limit));
+
+        /// <summary>내가 가입한 길드와 길드원 목록을 가져옵니다. 가입한 길드가 없으면 <c>GuildNotJoined</c>로 실패합니다.</summary>
+        public static Task<SupabaseResult<GuildDetail>> TryGetMyGuildAsync() =>
+            ReadReadyAsync(ApiLogTags.GuildGetMine, () => Guild.GetMineAsync());
+
+        /// <summary>길드 하나의 정보와 길드원 목록을 가져옵니다. 가입하지 않은 길드도 볼 수 있습니다.</summary>
+        public static Task<SupabaseResult<GuildDetail>> TryGetGuildAsync(string guildId) =>
+            ReadReadyAsync(ApiLogTags.GuildGet, () => Guild.GetAsync(guildId));
+
+        /// <summary>길드에 가입합니다. 자동 가입 길드면 바로 가입되고, 아니면 신청이 등록됩니다.</summary>
+        public static Task<SupabaseResult<GuildJoinOutcome>> TryJoinGuildAsync(string guildId, string group = "", string memberData = "") =>
+            WriteReadyAsync(ApiLogTags.GuildJoin, () => Guild.JoinAsync(guildId, group, memberData));
+
+        /// <summary>내가 넣은 가입 신청을 취소합니다.</summary>
+        public static Task<SupabaseResult> TryCancelGuildRequestAsync(string guildId) =>
+            WriteReadyAsync(ApiLogTags.GuildCancelRequest, () => Guild.CancelRequestAsync(guildId));
+
+        /// <summary>승인을 기다리는 내 가입 신청 목록을 가져옵니다.</summary>
+        public static Task<SupabaseResult<IReadOnlyList<MyGuildRequest>>> TryGetMyGuildRequestsAsync() =>
+            ReadReadyAsync(ApiLogTags.GuildMyRequests, () => Guild.GetMyRequestsAsync());
+
+        /// <summary>내 길드원 추가 데이터를 바꿉니다.</summary>
+        public static Task<SupabaseResult> TrySetGuildMemberDataAsync(string data) =>
+            WriteReadyAsync(ApiLogTags.GuildSetMemberData, () => Guild.SetMemberDataAsync(data));
+
+        /// <summary>길드에서 나갑니다. 길드장은 먼저 길드장을 넘기거나 길드를 삭제해야 합니다.</summary>
+        public static Task<SupabaseResult> TryLeaveGuildAsync() =>
+            WriteReadyAsync(ApiLogTags.GuildLeave, () => Guild.LeaveAsync());
+
+        /// <summary>우리 길드에 들어온 가입 신청 목록을 가져옵니다. 길드장만 볼 수 있습니다.</summary>
+        public static Task<SupabaseResult<IReadOnlyList<GuildApplicant>>> TryGetGuildRequestsAsync() =>
+            ReadReadyAsync(ApiLogTags.GuildRequests, () => Guild.GetRequestsAsync());
+
+        /// <summary>가입 신청을 승인하거나 거절합니다. 길드장만 할 수 있습니다.</summary>
+        public static Task<SupabaseResult> TryRespondGuildRequestAsync(string accountId, bool accept) =>
+            WriteReadyAsync(ApiLogTags.GuildRespondRequest, () => Guild.RespondAsync(accountId, accept));
+
+        /// <summary>길드원을 내보냅니다. 길드장만 할 수 있습니다.</summary>
+        public static Task<SupabaseResult> TryKickGuildMemberAsync(string accountId) =>
+            WriteReadyAsync(ApiLogTags.GuildKick, () => Guild.KickAsync(accountId));
+
+        /// <summary>길드장을 다른 길드원에게 넘깁니다. 넘긴 뒤 나는 일반 길드원이 됩니다.</summary>
+        public static Task<SupabaseResult> TryTransferGuildAsync(string accountId) =>
+            WriteReadyAsync(ApiLogTags.GuildTransfer, () => Guild.TransferAsync(accountId));
+
+        /// <summary>
+        /// 게임이 알아챈 치트를 서버에 알립니다. 운영 콘솔에서 자동 차단을 켜 두었으면 지금 로그인한 계정이 바로 차단되고 로그인이 끊깁니다.
+        /// 꺼 두었으면 콘솔에 기록만 남습니다.
+        /// </summary>
+        /// <param name="reason">무엇을 알아챘는지. 콘솔에만 보이고 60자까지 남습니다.</param>
+        public static async Task<SupabaseResult<CheatReportResult>> TryReportCheatAsync(string reason)
+        {
+            string accountId = null;
+            var r = await WriteReadyAsync(ApiLogTags.CheatReport, () =>
+            {
+                accountId = CurrentAccountId;
+                return _bootstrap.TamperReportService.BanSelfAsync(_currentSession.AccessToken, reason);
+            });
+            if (r.IsSuccess && r.Data.Banned && CurrentAccountId == accountId)
+            {
+                _sessionCutCount++;
+                _sessionCutReason = SupabaseErrorCode.UserBanned;
+                // 저장된 로그인은 남긴다 — 다음 자동 로그인이 차단 정보(BanInfo)를 돌려주고, 차단된 채로 고객센터에 문의할 때 본인 확인에 쓴다.
+                ClearSession(clearStorage: false, deleteUserSessionRow: false, saveResetReason: SupabaseErrorCode.UserBanned);
+                SetAutoLoginBlocked(false);
+                PlayerPrefs.Save();
+            }
+            return r;
         }
 
         /// <summary><c>ts_leaderboard_tables</c> — 사용 가능한 리더보드 목록(비활성·종료 제외).</summary>
@@ -4956,9 +5169,9 @@ namespace TrueBase.Unity
             }
         }
 
-        /// <summary>점검·업데이트 필요처럼 저장된 로그인을 남기고 끊은 사유면 true.</summary>
+        /// <summary>점검·업데이트 필요·치트 차단처럼 저장된 로그인을 남기고 끊은 사유면 true.</summary>
         private static bool KeepsStoredLogin(string cutReason) =>
-            cutReason == SupabaseErrorCode.Maintenance || cutReason == SupabaseErrorCode.UpdateRequired;
+            cutReason == SupabaseErrorCode.Maintenance || cutReason == SupabaseErrorCode.UpdateRequired || cutReason == SupabaseErrorCode.UserBanned;
 
         /// <summary>내부: 다른 기기 로그인으로 서버 토큰이 바뀐 경우 세션을 끊고 이벤트를 올립니다.</summary>
         internal static void RaiseDuplicateLoginDetected()
@@ -5123,6 +5336,7 @@ namespace TrueBase.Unity
             _matchResult = null;
             _coupon = null;
             _friend = null;
+            _guild = null;
             _matchLobby = null;
             _chat?.Reset();
             _chat = null;

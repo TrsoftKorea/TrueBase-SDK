@@ -567,6 +567,35 @@ namespace TrueBase.Unity
         public static Task<SupabaseResult> RedeemCouponAsync(string code) =>
             SupabaseSDK.TryRedeemCouponAsync(code);
 
+        // ── 공용 리더보드 ─────────────────────────────────────────────────────
+        //
+        // 점수의 주인이 플레이어가 아니라 게임이 정한 기록 ID(길드·월드보스 등)입니다. 로그인한 플레이어면
+        // 누구나 등록·수정·삭제하므로, 이 순위만 믿고 보상을 주지 마세요.
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetSharedLeaderboardAsync"/>
+        public static Task<SupabaseResult<LeaderboardTable>> GetSharedLeaderboardAsync(string code) =>
+            SupabaseSDK.TryGetSharedLeaderboardAsync(code);
+
+        /// <inheritdoc cref="SupabaseSDK.TrySubmitSharedScoreAsync"/>
+        public static Task<SupabaseResult<LeaderboardSubmitResult>> SubmitSharedScoreAsync(string code, string recordId, double score, string data = null) =>
+            SupabaseSDK.TrySubmitSharedScoreAsync(code, recordId, score, data);
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetSharedRecordAsync"/>
+        public static Task<SupabaseResult<SharedLeaderboardRecord>> GetSharedRecordAsync(string code, string recordId, int? rotationCount = null) =>
+            SupabaseSDK.TryGetSharedRecordAsync(code, recordId, rotationCount);
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetSharedRanksAsync"/>
+        public static Task<SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>> GetSharedRanksAsync(string code, int start = 1, int end = 100, int? rotationCount = null) =>
+            SupabaseSDK.TryGetSharedRanksAsync(code, start, end, rotationCount);
+
+        /// <inheritdoc cref="SupabaseSDK.TrySetSharedDataAsync"/>
+        public static Task<SupabaseResult> SetSharedDataAsync(string code, string recordId, string data) =>
+            SupabaseSDK.TrySetSharedDataAsync(code, recordId, data);
+
+        /// <inheritdoc cref="SupabaseSDK.TryDeleteSharedRecordAsync"/>
+        public static Task<SupabaseResult> DeleteSharedRecordAsync(string code, string recordId) =>
+            SupabaseSDK.TryDeleteSharedRecordAsync(code, recordId);
+
         // ── 채팅 ──────────────────────────────────────────────────────────────
         //
         // 채널 생성·설정과 메시지 숨김·채팅 차단은 운영 콘솔 전용입니다.
@@ -591,12 +620,14 @@ namespace TrueBase.Unity
         /// </param>
         /// <param name="minIntervalSeconds">대화가 오갈 때의 조회 간격. (기본값: 2)</param>
         /// <param name="maxIntervalSeconds">조용할 때 늘어나는 상한. (기본값: 10)</param>
+        /// <param name="recentCount">구독을 시작할 때 채널마다 불러올 최근 메시지 수. 1~50. (기본값: 50)</param>
         public static SupabaseResult<ChatSubscription> SubscribeChat(
             IEnumerable<string> channelCodes,
             Action<IReadOnlyList<ChatMessage>> onMessages,
             float minIntervalSeconds = 2f,
-            float maxIntervalSeconds = 10f) =>
-            SupabaseSDK.Chat.Subscribe(channelCodes, onMessages, minIntervalSeconds, maxIntervalSeconds);
+            float maxIntervalSeconds = 10f,
+            int recentCount = 50) =>
+            SupabaseSDK.Chat.Subscribe(channelCodes, onMessages, minIntervalSeconds, maxIntervalSeconds, recentCount);
 
         /// <inheritdoc cref="SupabaseSDK.TrySendDirectChatAsync"/>
         public static Task<SupabaseResult<ChatSendResult>> SendDirectChatAsync(string targetAccountId, string content) =>
@@ -674,6 +705,82 @@ namespace TrueBase.Unity
         public static Task<SupabaseResult> ReportPlayerAsync(
             string accountId, IEnumerable<string> reasons, string memo = null, long? chatMessageId = null) =>
             SupabaseSDK.TryReportPlayerAsync(accountId, reasons, memo, chatMessageId);
+
+        // ── 길드 ──────────────────────────────────────────────────────────────
+        //
+        // 한 계정은 길드 하나에만 가입합니다. 운영 콘솔의 「길드」 설정에서 켜야 쓸 수 있습니다.
+        // 승인·추방은 알림으로 오지 않으므로 GetMyGuildAsync를 길드 화면을 열 때마다 불러 확인하세요.
+        // 길드 채팅은 SubscribeChat·SendChatAsync에 채널 코드 "guild"를 넘깁니다.
+
+        /// <inheritdoc cref="SupabaseSDK.TryCreateGuildAsync"/>
+        public static Task<SupabaseResult<GuildInfo>> CreateGuildAsync(string name, string group = "", bool autoJoin = false, string data = "", string memberData = "") =>
+            SupabaseSDK.TryCreateGuildAsync(name, group, autoJoin, data, memberData);
+
+        /// <inheritdoc cref="SupabaseSDK.TryUpdateGuildAsync"/>
+        public static Task<SupabaseResult<GuildInfo>> UpdateGuildAsync(string name = null, bool? autoJoin = null, string data = null) =>
+            SupabaseSDK.TryUpdateGuildAsync(name, autoJoin, data);
+
+        /// <inheritdoc cref="SupabaseSDK.TryDeleteGuildAsync"/>
+        public static Task<SupabaseResult> DeleteGuildAsync() =>
+            SupabaseSDK.TryDeleteGuildAsync();
+
+        /// <inheritdoc cref="SupabaseSDK.TryCheckGuildNameAsync"/>
+        public static Task<SupabaseResult> CheckGuildNameAsync(string name, string group = "") =>
+            SupabaseSDK.TryCheckGuildNameAsync(name, group);
+
+        /// <inheritdoc cref="SupabaseSDK.TrySearchGuildsAsync"/>
+        public static Task<SupabaseResult<IReadOnlyList<GuildInfo>>> SearchGuildsAsync(string group = "", string name = null, GuildOrder order = GuildOrder.Latest, bool? autoJoin = null, int limit = 20) =>
+            SupabaseSDK.TrySearchGuildsAsync(group, name, order, autoJoin, limit);
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetMyGuildAsync"/>
+        public static Task<SupabaseResult<GuildDetail>> GetMyGuildAsync() =>
+            SupabaseSDK.TryGetMyGuildAsync();
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetGuildAsync"/>
+        public static Task<SupabaseResult<GuildDetail>> GetGuildAsync(string guildId) =>
+            SupabaseSDK.TryGetGuildAsync(guildId);
+
+        /// <inheritdoc cref="SupabaseSDK.TryJoinGuildAsync"/>
+        public static Task<SupabaseResult<GuildJoinOutcome>> JoinGuildAsync(string guildId, string group = "", string memberData = "") =>
+            SupabaseSDK.TryJoinGuildAsync(guildId, group, memberData);
+
+        /// <inheritdoc cref="SupabaseSDK.TryCancelGuildRequestAsync"/>
+        public static Task<SupabaseResult> CancelGuildRequestAsync(string guildId) =>
+            SupabaseSDK.TryCancelGuildRequestAsync(guildId);
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetMyGuildRequestsAsync"/>
+        public static Task<SupabaseResult<IReadOnlyList<MyGuildRequest>>> GetMyGuildRequestsAsync() =>
+            SupabaseSDK.TryGetMyGuildRequestsAsync();
+
+        /// <inheritdoc cref="SupabaseSDK.TrySetGuildMemberDataAsync"/>
+        public static Task<SupabaseResult> SetGuildMemberDataAsync(string data) =>
+            SupabaseSDK.TrySetGuildMemberDataAsync(data);
+
+        /// <inheritdoc cref="SupabaseSDK.TryLeaveGuildAsync"/>
+        public static Task<SupabaseResult> LeaveGuildAsync() =>
+            SupabaseSDK.TryLeaveGuildAsync();
+
+        /// <inheritdoc cref="SupabaseSDK.TryGetGuildRequestsAsync"/>
+        public static Task<SupabaseResult<IReadOnlyList<GuildApplicant>>> GetGuildRequestsAsync() =>
+            SupabaseSDK.TryGetGuildRequestsAsync();
+
+        /// <inheritdoc cref="SupabaseSDK.TryRespondGuildRequestAsync"/>
+        public static Task<SupabaseResult> RespondGuildRequestAsync(string accountId, bool accept) =>
+            SupabaseSDK.TryRespondGuildRequestAsync(accountId, accept);
+
+        /// <inheritdoc cref="SupabaseSDK.TryKickGuildMemberAsync"/>
+        public static Task<SupabaseResult> KickGuildMemberAsync(string accountId) =>
+            SupabaseSDK.TryKickGuildMemberAsync(accountId);
+
+        /// <inheritdoc cref="SupabaseSDK.TryTransferGuildAsync"/>
+        public static Task<SupabaseResult> TransferGuildAsync(string accountId) =>
+            SupabaseSDK.TryTransferGuildAsync(accountId);
+
+        // ── 치트 신고 ──
+
+        /// <inheritdoc cref="SupabaseSDK.TryReportCheatAsync"/>
+        public static Task<SupabaseResult<CheatReportResult>> ReportCheatAsync(string reason) =>
+            SupabaseSDK.TryReportCheatAsync(reason);
 
         // ── 공개 데이터 ──
 

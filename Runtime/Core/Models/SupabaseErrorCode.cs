@@ -357,6 +357,15 @@ namespace TrueBase.Core.Common
         /// </summary>
         public const string LeaderboardRowNotLoaded = "leaderboard_row_not_loaded";
 
+        /// <summary>공용 리더보드의 기록 ID가 비었거나 100자를 넘었습니다.</summary>
+        public const string LeaderboardRecordIdInvalid = "leaderboard_record_id_invalid";
+
+        /// <summary>공용 리더보드의 추가 데이터가 8,000자를 넘었습니다.</summary>
+        public const string LeaderboardDataTooLong = "leaderboard_data_too_long";
+
+        /// <summary>공용 리더보드의 이번 회차에 기록이 5만 건을 채워 새 기록 ID를 받지 않습니다.</summary>
+        public const string LeaderboardRecordsFull = "leaderboard_records_full";
+
         /// <summary>없는 쿠폰 코드입니다.</summary>
         public const string CouponNotFound = "coupon_not_found";
 
@@ -568,5 +577,61 @@ namespace TrueBase.Core.Common
 
         /// <summary>함수는 처리됐지만 돌려준 값을 게임이 정한 타입으로 바꾸지 못했습니다. 뒤에 변환 오류가 붙습니다.</summary>
         public const string FunctionResultInvalid = "function_result_invalid";
+
+        // ── 길드 ──
+
+        /// <summary>이 게임에서 길드를 켜지 않았습니다. 운영 콘솔의 「길드」 설정에서 켭니다.</summary>
+        public const string GuildDisabled = "guild_disabled";
+
+        /// <summary>가입한 길드가 없습니다.</summary>
+        public const string GuildNotJoined = "guild_not_joined";
+
+        /// <summary>이미 길드에 가입해 있습니다. 한 계정은 길드 하나에만 가입합니다.</summary>
+        public const string GuildAlreadyJoined = "guild_already_joined";
+
+        /// <summary>길드가 없거나 삭제됐습니다.</summary>
+        public const string GuildNotFound = "guild_not_found";
+
+        /// <summary>길드장만 할 수 있는 일입니다.</summary>
+        public const string GuildNotLeader = "guild_not_leader";
+
+        /// <summary>길드 이름이 비어 있습니다.</summary>
+        public const string GuildNameEmpty = "guild_name_empty";
+
+        /// <summary>길드 이름이 운영 콘솔에서 정한 길이를 넘었습니다.</summary>
+        public const string GuildNameTooLong = "guild_name_too_long";
+
+        /// <summary>길드 이름에 금칙어가 들어 있습니다.</summary>
+        public const string GuildNameForbidden = "guild_name_forbidden";
+
+        /// <summary>같은 그룹에 같은 이름의 길드가 있습니다.</summary>
+        public const string GuildNameTaken = "guild_name_taken";
+
+        /// <summary>길드나 길드원의 추가 데이터가 8,000자를 넘었습니다.</summary>
+        public const string GuildDataTooLong = "guild_data_too_long";
+
+        /// <summary>그룹 이름이 50자를 넘었습니다.</summary>
+        public const string GuildGroupInvalid = "guild_group_invalid";
+
+        /// <summary>다른 그룹의 길드에는 가입할 수 없습니다.</summary>
+        public const string GuildGroupMismatch = "guild_group_mismatch";
+
+        /// <summary>길드의 정원이 찼습니다.</summary>
+        public const string GuildFull = "guild_full";
+
+        /// <summary>동시에 넣어 둘 수 있는 가입 신청 수를 채웠습니다.</summary>
+        public const string GuildRequestLimitReached = "guild_request_limit_reached";
+
+        /// <summary>길드에 쌓인 가입 신청이 100건을 채워 더 받지 않습니다.</summary>
+        public const string GuildRequestsFull = "guild_requests_full";
+
+        /// <summary>가입 신청이 없거나 이미 처리·취소됐습니다.</summary>
+        public const string GuildRequestNotFound = "guild_request_not_found";
+
+        /// <summary>우리 길드의 길드원이 아닙니다.</summary>
+        public const string GuildMemberNotFound = "guild_member_not_found";
+
+        /// <summary>길드장은 길드장을 넘기거나 길드를 삭제해야 나갈 수 있습니다.</summary>
+        public const string GuildLeaderCannotLeave = "guild_leader_cannot_leave";
     }
 }

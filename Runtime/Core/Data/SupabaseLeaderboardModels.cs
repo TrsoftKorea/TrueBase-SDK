@@ -43,6 +43,29 @@ namespace TrueBase.Core.Data
         Custom
     }
 
+    /// <summary>공용 리더보드의 기록 하나.</summary>
+    public sealed class SharedLeaderboardRecord
+    {
+        /// <summary>순위(1부터).</summary>
+        [JsonProperty("rank")]
+        public int Rank { get; set; }
+
+        /// <summary>기록이 속한 회차(1부터).</summary>
+        [JsonProperty("rotation_count")]
+        public int RotationCount { get; set; }
+
+        /// <summary>게임이 정한 기록 ID.</summary>
+        [JsonProperty("record_id")]
+        public string RecordId { get; set; }
+
+        [JsonProperty("score")]
+        public double Score { get; set; }
+
+        /// <summary>게임이 넣은 추가 데이터.</summary>
+        [JsonProperty("data")]
+        public string Data { get; set; }
+    }
+
     /// <summary>리더보드 정의와 현재 회차 상태.</summary>
     public sealed class LeaderboardTable
     {
@@ -52,7 +75,7 @@ namespace TrueBase.Core.Data
         [JsonProperty("display_name")]
         public string DisplayName { get; set; }
 
-        /// <summary><c>global</c> 이면 전체 통합, <c>server</c> 이면 현재 접속 서버별 집계.</summary>
+        /// <summary><c>global</c> 이면 전체 통합, <c>server</c> 이면 현재 접속 서버별 집계, <c>shared</c> 이면 공용 리더보드.</summary>
         [JsonProperty("scope")]
         public string Scope { get; set; }
 

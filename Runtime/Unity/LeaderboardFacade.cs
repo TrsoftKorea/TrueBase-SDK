@@ -160,6 +160,39 @@ namespace TrueBase.Unity
             return await _leaderboard.DeleteMyScoreAsync(token, code);
         }
 
+        // ── 공용 리더보드 ──
+
+        public Task<SupabaseResult<LeaderboardSubmitResult>> SubmitSharedAsync(string code, string recordId, double score, string data) =>
+            WithToken(t => _leaderboard.SubmitSharedAsync(t, code, recordId, score, data));
+
+        public Task<SupabaseResult<SharedLeaderboardRecord>> GetSharedAsync(string code, string recordId, int? rotationCount) =>
+            WithToken(t => _leaderboard.GetSharedAsync(t, code, recordId, rotationCount));
+
+        public Task<SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>> GetSharedRangeAsync(string code, int start, int end, int? rotationCount) =>
+            WithToken(t => _leaderboard.GetSharedRangeAsync(t, code, start, end, rotationCount));
+
+        public Task<SupabaseResult> SetSharedDataAsync(string code, string recordId, string data)
+        {
+            var token = RequireToken(_sessionGetter?.Invoke());
+            return token == null
+                ? Task.FromResult(SupabaseResult.Fail(SupabaseErrorCode.NotSignedIn))
+                : _leaderboard.SetSharedDataAsync(token, code, recordId, data);
+        }
+
+        public Task<SupabaseResult> DeleteSharedAsync(string code, string recordId)
+        {
+            var token = RequireToken(_sessionGetter?.Invoke());
+            return token == null
+                ? Task.FromResult(SupabaseResult.Fail(SupabaseErrorCode.NotSignedIn))
+                : _leaderboard.DeleteSharedAsync(token, code, recordId);
+        }
+
+        private Task<SupabaseResult<T>> WithToken<T>(Func<string, Task<SupabaseResult<T>>> call)
+        {
+            var token = RequireToken(_sessionGetter?.Invoke());
+            return token == null ? Task.FromResult(SupabaseResult<T>.Fail(SupabaseErrorCode.NotSignedIn)) : call(token);
+        }
+
         /// <summary>세션에서 액세스 토큰을 추출합니다. 세션이 null이거나 토큰이 비어 있으면 null.</summary>
         private static string RequireToken(SupabaseSession session)
         {

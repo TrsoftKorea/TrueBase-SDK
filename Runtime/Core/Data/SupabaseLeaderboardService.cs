@@ -19,15 +19,18 @@ namespace TrueBase.Core.Data
         private readonly string _supabaseUrl;
         private readonly string _publishableKey;
         private readonly ISupabaseHttpClient _httpClient;
+        private readonly ISupabaseHttpClient _sendOnce;
 
         public SupabaseLeaderboardService(
             string supabaseUrl,
             string publishableKey,
-            ISupabaseHttpClient httpClient)
+            ISupabaseHttpClient httpClient,
+            ISupabaseHttpClient sendOnce = null)
         {
             _supabaseUrl = (supabaseUrl ?? string.Empty).TrimEnd('/');
             _publishableKey = publishableKey ?? string.Empty;
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _sendOnce = sendOnce ?? _httpClient;
         }
 
         /// <summary>사용 가능한 리더보드 목록. 비활성·종료된 리더보드는 제외됩니다.</summary>
@@ -229,6 +232,89 @@ namespace TrueBase.Core.Data
             // returns void — 성공해도 본문이 비어 온다.
             var r = await CallRpcAsync(accessToken, "ts_leaderboard_delete_my_score", body, allowEmptyBody: true);
             return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
+        }
+
+        // -------------------------------------------------------------------
+        // 공용 리더보드 — 점수의 주인이 플레이어가 아니라 게임이 정한 기록 ID
+        // -------------------------------------------------------------------
+
+        /// <summary>
+        /// 공용 기록에 점수를 반영합니다(<c>ts_leaderboard_shared_submit</c>). 누적 방식은 두 번 보내면 두 번 더해지므로
+        /// 답을 못 받아도 저절로 다시 보내지 않습니다.
+        /// </summary>
+        public async Task<SupabaseResult<LeaderboardSubmitResult>> SubmitSharedAsync(
+            string accessToken, string code, string recordId, double score, string data)
+        {
+            if (double.IsNaN(score) || double.IsInfinity(score))
+                return SupabaseResult<LeaderboardSubmitResult>.Fail(SupabaseErrorCode.LeaderboardScoreInvalid);
+
+            var body = BuildSharedBody(code, recordId);
+            body["p_score"] = score;
+            body["p_data"] = data;
+            var r = await SupabaseRestHelpers.CallRpcAsync(
+                _sendOnce, _supabaseUrl, _publishableKey, accessToken, "ts_leaderboard_shared_submit", JsonConvert.SerializeObject(body));
+            return Parse<LeaderboardSubmitResult>(r);
+        }
+
+        public async Task<SupabaseResult<SharedLeaderboardRecord>> GetSharedAsync(
+            string accessToken, string code, string recordId, int? rotationCount)
+        {
+            var body = BuildSharedBody(code, recordId);
+            body["p_rotation_count"] = rotationCount;
+            return Parse<SharedLeaderboardRecord>(await CallRpcAsync(accessToken, "ts_leaderboard_shared_get", JsonConvert.SerializeObject(body)));
+        }
+
+        public async Task<SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>> GetSharedRangeAsync(
+            string accessToken, string code, int start, int end, int? rotationCount)
+        {
+            var body = JsonConvert.SerializeObject(new Dictionary<string, object>
+            {
+                ["p_code"] = (code ?? string.Empty).Trim(),
+                ["p_start"] = start,
+                ["p_end"] = end,
+                ["p_rotation_count"] = rotationCount
+            });
+            var r = Parse<List<SharedLeaderboardRecord>>(await CallRpcAsync(accessToken, "ts_leaderboard_shared_range", body));
+            return r.IsSuccess
+                ? SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>.Success(r.Data)
+                : SupabaseResult<IReadOnlyList<SharedLeaderboardRecord>>.Fail(r.ErrorCode);
+        }
+
+        public async Task<SupabaseResult> SetSharedDataAsync(string accessToken, string code, string recordId, string data)
+        {
+            var body = BuildSharedBody(code, recordId);
+            body["p_data"] = data ?? string.Empty;
+            var r = await CallRpcAsync(accessToken, "ts_leaderboard_shared_set_data", JsonConvert.SerializeObject(body), allowEmptyBody: true);
+            return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
+        }
+
+        public async Task<SupabaseResult> DeleteSharedAsync(string accessToken, string code, string recordId)
+        {
+            var body = JsonConvert.SerializeObject(BuildSharedBody(code, recordId));
+            var r = await CallRpcAsync(accessToken, "ts_leaderboard_shared_delete", body, allowEmptyBody: true);
+            return r.IsSuccess ? SupabaseResult.Ok : SupabaseResult.Fail(r.ErrorCode);
+        }
+
+        private static Dictionary<string, object> BuildSharedBody(string code, string recordId) => new Dictionary<string, object>
+        {
+            ["p_code"] = (code ?? string.Empty).Trim(),
+            ["p_record_id"] = recordId ?? string.Empty
+        };
+
+        private static SupabaseResult<T> Parse<T>(SupabaseResult<string> r) where T : class
+        {
+            if (!r.IsSuccess)
+                return SupabaseResult<T>.Fail(r.ErrorCode);
+
+            try
+            {
+                var value = JsonConvert.DeserializeObject<T>(r.Data);
+                return value == null ? SupabaseResult<T>.Fail("leaderboard_shared_empty_body") : SupabaseResult<T>.Success(value);
+            }
+            catch (Exception e)
+            {
+                return SupabaseResult<T>.Fail("leaderboard_shared_parse:" + e.Message);
+            }
         }
 
         // -------------------------------------------------------------------
