@@ -42,7 +42,7 @@ namespace TrueBase.Unity
         [Min(1)]
         public int timeoutSeconds = 30;
 
-        [Header("유저 데이터 저장 주기")]
+        [Header("플레이어 데이터 저장 주기")]
         [Label("짧게")]
         [Tooltip("저장 주기를 「짧게」로 정한 필드가 바뀐 뒤 저장하기까지 기다리는 시간입니다. 여러 곳에서 드물게 바뀌는 값에 씁니다.")]
         [Min(0f)]

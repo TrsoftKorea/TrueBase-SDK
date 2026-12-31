@@ -67,7 +67,7 @@ namespace TrueBase.Unity
                 // 요청 제한은 때가 되면 풀린다 — 확인한 것으로 세면 풀리기 전에 포기한다.
                 if (!reply.NoAnswer && reply.ErrorCode != SupabaseErrorCode.RequestLimited) answered++;
             }
-            UnityEngine.Debug.LogError($"[Supabase.UserData] {what} 요청이 처리됐는지 확인하지 못했습니다. 저장 데이터를 다시 로드하면 서버 값에 맞춰집니다.");
+            UnityEngine.Debug.LogError($"[Supabase.UserData] {what} 요청이 처리됐는지 확인하지 못했습니다. 플레이어 데이터를 다시 로드하면 서버 값에 맞춰집니다.");
             return null;
         }
 

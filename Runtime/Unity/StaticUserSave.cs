@@ -937,7 +937,7 @@ namespace TrueBase.Unity
                 var reset = await SupabaseSDK.TryGetUserDataPendingResetAsync();
                 if (!reset.IsSuccess)
                 {
-                    Debug.LogWarning($"{LogTag} TryLoadAsync: 저장 데이터 초기화 여부 확인 실패 — {reset.ErrorCode ?? "null"}");
+                    Debug.LogWarning($"{LogTag} TryLoadAsync: 플레이어 데이터 초기화 여부 확인 실패 — {reset.ErrorCode ?? "null"}");
                     return (SupabaseLoadResult.Fail(SupabaseErrorCode.UserSaveLoadFailed), null, false, null);
                 }
                 pendingReset = reset.Data;

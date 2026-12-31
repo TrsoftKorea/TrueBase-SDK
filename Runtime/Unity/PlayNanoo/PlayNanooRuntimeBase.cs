@@ -1652,7 +1652,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         var save = Save;
         if (save == null)
         {
-            Debug.LogWarning("[PlayNanooRuntime] StaticUserSave 인스턴스가 없습니다. 세이브 클래스를 초기화했는지 확인하세요.");
+            Debug.LogWarning("[PlayNanooRuntime] StaticUserSave 인스턴스가 없습니다. 플레이어 데이터 클래스를 초기화했는지 확인하세요.");
             return true;
         }
 
@@ -1665,7 +1665,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
         }
         if (!ok)
         {
-            Debug.LogWarning("[PlayNanooRuntime] SDK 세이브를 읽지 못해 로그인을 실패로 돌립니다. 다시 시도하세요 — " +
+            Debug.LogWarning("[PlayNanooRuntime] SDK 플레이어 데이터를 읽지 못해 로그인을 실패로 돌립니다. 다시 시도하세요 — " +
                              "어느 쪽이 최신인지 모른 채 진행하면 PlayNANOO 의 더 새로운 데이터를 덮을 수 있습니다.");
             _syncStopReason = SdkSaveReadFailedReason;
             return false;
@@ -1684,13 +1684,13 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
             if (!hasRow)
             {
                 // 여기서 행을 만들면 유저는 새 게임을 보고, 그 플레이가 다음 로그인에 나누 원본을 이긴다.
-                Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 스토리지를 읽지 못했고 SDK 세이브도 없어 로그인을 실패로 돌립니다. " +
+                Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 스토리지를 읽지 못했고 SDK 플레이어 데이터도 없어 로그인을 실패로 돌립니다. " +
                                  "다시 시도하세요 — 이대로 진행하면 새 게임 데이터가 기존 PlayNANOO 데이터를 덮게 됩니다.");
                 _syncStopReason = NanooStorageReadFailedReason;
                 return false;
             }
 
-            Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 스토리지를 읽지 못해 SDK 세이브로 진행합니다. " +
+            Debug.LogWarning("[PlayNanooRuntime] PlayNANOO 스토리지를 읽지 못해 SDK 플레이어 데이터로 진행합니다. " +
                              "이번 로그인에서는 PlayNANOO 에 쓰지 않습니다.");
             await save.TryLoadAsync();
             return true;
@@ -1752,7 +1752,7 @@ public abstract class PlayNanooRuntimeBase : SupabaseRuntime
     {
         // 이 경로는 나누 원본을 의도적으로 지웁니다. 테스트 초기화 목적으로 DeleteUserSaveAsync 를
         // 부르면 여기로 들어와 원본이 사라지므로, 눈에 띄게 남깁니다.
-        Debug.LogWarning("[PlayNanooRuntime] 세이브 삭제 요청 — PlayNANOO 스토리지를 초기값으로 되돌립니다. " +
+        Debug.LogWarning("[PlayNanooRuntime] 플레이어 데이터 삭제 요청 — PlayNANOO 스토리지를 초기값으로 되돌립니다. " +
                          "원본 데이터가 사라집니다.\n호출 경로:\n" + StackTraceUtility.ExtractStackTrace());
         if (string.IsNullOrEmpty(defaultsJson)) throw new InvalidOperationException("초기값 JSON 을 만들지 못했습니다.");
         SaveToNanoo(defaultsJson);

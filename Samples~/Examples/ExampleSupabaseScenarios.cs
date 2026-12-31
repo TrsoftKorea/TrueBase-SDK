@@ -266,8 +266,8 @@ public sealed class ExampleSupabaseScenarios : MonoBehaviour
         if (!Supabase.IsLoggedIn) { Debug.LogWarning("[Supabase] 로그인 필요."); return; }
 
         var ok = await Supabase.DeleteUserSaveAsync();
-        if (!ok) { Debug.LogWarning($"[Supabase] 세이브 삭제 실패: {ok.ErrorCode}"); return; }
-        Debug.Log($"[Supabase] 세이브 삭제 완료. 로컬 기본값 — Level={SamplePlayerSave.Level}, Coins={SamplePlayerSave.Coins}, Hero[1].level={SamplePlayerSave.Heroes[1].level}");
+        if (!ok) { Debug.LogWarning($"[Supabase] 플레이어 데이터 삭제 실패: {ok.ErrorCode}"); return; }
+        Debug.Log($"[Supabase] 플레이어 데이터 삭제 완료. 로컬 기본값 — Level={SamplePlayerSave.Level}, Coins={SamplePlayerSave.Coins}, Hero[1].level={SamplePlayerSave.Heroes[1].level}");
 
         var loaded = await Supabase.LoadUserSaveAsync();
         if (loaded) GiftNewUserIfNeeded(loaded.IsNewUser);

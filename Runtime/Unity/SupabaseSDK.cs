@@ -3871,7 +3871,7 @@ namespace TrueBase.Unity
         private static void WarnUnreadPublicFields<T>(PlayerPublicData<T> player)
         {
             if (player.UnreadFields != null)
-                Debug.LogWarning($"[{ApiLogTags.PublicDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 계정 {player.AccountId}, 필드: {player.UnreadFields}. 필드 타입을 바꿨으면 유저 데이터 클래스를 다시 생성하세요.");
+                Debug.LogWarning($"[{ApiLogTags.PublicDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 계정 {player.AccountId}, 필드: {player.UnreadFields}. 필드 타입을 바꿨으면 플레이어 데이터 클래스를 다시 생성하세요.");
         }
 
         /// <summary>
@@ -3909,7 +3909,7 @@ namespace TrueBase.Unity
             if (!r.IsSuccess)
                 return LogAndReturnResult(ApiLogTags.ServerDataGet, SupabaseResult<T>.Fail(r.ErrorCode));
             if (r.Data.UnreadFields != null)
-                Debug.LogWarning($"[{ApiLogTags.ServerDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 필드: {r.Data.UnreadFields}. 유저 데이터 클래스를 다시 생성하세요.");
+                Debug.LogWarning($"[{ApiLogTags.ServerDataGet}] 형식이 맞지 않는 값을 기본값으로 두었습니다. 필드: {r.Data.UnreadFields}. 플레이어 데이터 클래스를 다시 생성하세요.");
             return LogAndReturnResult(ApiLogTags.ServerDataGet, SupabaseResult<T>.Success(r.Data.Data));
         }
 

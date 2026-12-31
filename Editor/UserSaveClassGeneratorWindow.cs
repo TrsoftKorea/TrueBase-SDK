@@ -17,7 +17,7 @@ namespace TrueBase.Editor
     {
         private const string ClassName   = "PlayerSave";
         private const string SkipColumns = "id,user_id,account_id,server_id,updated_at";
-        private const string DialogTitle = "유저 데이터 클래스";
+        private const string DialogTitle = "플레이어 데이터 클래스";
 
         private const string PrefsKeyColumnTypes      = "TrueBase.PlayerSave.ColumnTypes";
         private const string PrefsKeyColumnPriorities = "TrueBase.PlayerSave.ColumnPriorities";
@@ -36,10 +36,10 @@ namespace TrueBase.Editor
         private static string _previewText = "";
         private static Vector2 _previewScroll;
 
-        [MenuItem("TrueSoft/TrueBase/유저 데이터 클래스", priority = 20)]
+        [MenuItem("TrueSoft/TrueBase/플레이어 데이터 클래스", priority = 20)]
         private static void Open()
         {
-            var win = GetWindow<UserSaveClassGeneratorWindow>(true, "유저 데이터 클래스 생성", true);
+            var win = GetWindow<UserSaveClassGeneratorWindow>(true, "플레이어 데이터 클래스 생성", true);
             win.minSize = new Vector2(560, 480);
             win.Show();
         }
@@ -442,7 +442,7 @@ namespace TrueBase.Editor
             var path = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
             if (string.IsNullOrEmpty(path))
             {
-                path = EditorUtility.SaveFilePanel("유저 데이터 CSV 저장", "", "user_data_columns.csv", "csv");
+                path = EditorUtility.SaveFilePanel("플레이어 데이터 CSV 저장", "", "user_data_columns.csv", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
 
@@ -463,7 +463,7 @@ namespace TrueBase.Editor
                 // 한글 헤더가 엑셀에서 깨지지 않도록 BOM 포함 UTF-8로 저장
                 File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
                 ProjectPrefs.SetString(PrefsKeyCsvPath, path);
-                Debug.Log($"[Supabase] 유저 데이터 CSV 저장: 필드 {_editableColumns.Count}개, {path}");
+                Debug.Log($"[Supabase] 플레이어 데이터 CSV 저장: 필드 {_editableColumns.Count}개, {path}");
             }
             catch (Exception e) { EditorUtility.DisplayDialog(DialogTitle, "CSV를 저장하지 못했습니다.\n" + e.Message, "확인"); }
         }
@@ -479,7 +479,7 @@ namespace TrueBase.Editor
             var path = ProjectPrefs.GetString(PrefsKeyCsvPath, "");
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                path = EditorUtility.OpenFilePanel("유저 데이터 CSV 불러오기", "", "csv");
+                path = EditorUtility.OpenFilePanel("플레이어 데이터 CSV 불러오기", "", "csv");
                 if (string.IsNullOrEmpty(path)) return;
             }
             ProjectPrefs.SetString(PrefsKeyCsvPath, path);
@@ -550,7 +550,7 @@ namespace TrueBase.Editor
             ValidateColumnTypes();
             _previewText = "";
 
-            Debug.Log($"[Supabase] 유저 데이터 CSV 불러오기: 필드 {applied}개, {path}");
+            Debug.Log($"[Supabase] 플레이어 데이터 CSV 불러오기: 필드 {applied}개, {path}");
             GC.ReportImportIssues(DialogTitle, applied, unknown, CollectUnresolvedColumnNames());
 
             if (consoleTypeKept.Count > 0)
@@ -577,7 +577,7 @@ namespace TrueBase.Editor
             var path = EditorUtility.SaveFilePanel("CSV 파일 위치 변경", dir, name, "csv");
             if (string.IsNullOrEmpty(path)) return;
             ProjectPrefs.SetString(PrefsKeyCsvPath, path);
-            Debug.Log($"[Supabase] 유저 데이터 CSV 위치: {path}");
+            Debug.Log($"[Supabase] 플레이어 데이터 CSV 위치: {path}");
         }
 
         private static void OpenColumnsCsv()
@@ -865,7 +865,7 @@ namespace TrueBase.Editor
             var path = forcePicker ? null : ResolveAutoSavePath();
             if (string.IsNullOrEmpty(path))
             {
-                path = EditorUtility.SaveFilePanelInProject("유저 데이터 클래스 저장", ClassName + ".cs", "cs", "");
+                path = EditorUtility.SaveFilePanelInProject("플레이어 데이터 클래스 저장", ClassName + ".cs", "cs", "");
                 if (string.IsNullOrEmpty(path)) return;
             }
 
